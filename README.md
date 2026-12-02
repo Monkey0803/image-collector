@@ -82,6 +82,15 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 - 支持在 Chrome 快捷键页面自定义打开/关闭扩展侧边栏、扫描当前页和扫描选中标签页的快捷键
 - 图片右键菜单支持保存到已有本地集合
 - 支持深色模式、紧凑模式、键盘焦点操作，以及跟随当前网页浏览器默认字号和缩放比例
+- 视频嗅探：被动监听当前标签页的视频请求，覆盖微博、Instagram、X/Twitter 和 Facebook，不拦截或修改网络流量
+- 识别 m3u8/HLS 与 MPD/DASH 流媒体清单以及直链视频，支持选择最高清晰度并下载合并分片
+- 视频右键菜单可直接下载当前视频，流媒体与直链分别走分片合并和普通下载链路
+- 嗅探面板按平台和类型展示检测到的视频并支持单独下载；解密仅支持 AES-128，DRM 加密视频明确拒绝
+- 嗅探到的视频会作为一级资源汇入当前页面结果网格，可用「视频」格式分类单独筛选、勾选并下载；嗅探默认开启，签名 CDN 视频可识别
+- 页面扫描会读取浏览器 Performance 资源记录，抓出 MSE 播放的视频真实地址（如 Instagram Reels 的 blob 播放源），并按 host+路径合并分片避免重复卡片；同时过滤 DASH 纯音轨（如微博 `label=dash_audio`），同一片源优先保留最高分辨率
+- 结果标题栏提供始终可见的「视频」快捷筛选按钮（含数量），一键只看当前页面的视频；视频不会被误计入图片尺寸探测失败提示
+- 视频卡片使用 `<video>` 加载首帧作为静态封面，无需播放即可预览画面；清单地址或防盗链拦截时回退为「▶ 视频」标识
+- 视频下载会带上来源页 Referer 获取真实媒体再保存，避免防盗链站点把视频错存成 `.html` 错误页；普通图片仍走直接下载
 
 ### 安装方式
 
@@ -401,7 +410,13 @@ download_image/
 ├── popup.css           # 侧边栏 UI 样式、布局和交互状态
 ├── popup.js            # 图片扫描、筛选、分类、选择和下载请求
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
+├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
 ├── service-worker.js   # 后台下载任务和 ZIP 文件生成
+├── video-core.js       # 视频平台识别、HLS/DASH 清单解析纯逻辑
+├── video-sniffer.js    # 网络请求嗅探与流媒体分片下载服务
+├── x-media-core.js     # X 接口媒体解析和 CDN 地址校验
+├── x-media-observer.js # 页面环境观察 X 接口响应的副本
+├── x-media-bridge.js   # 将验证后的媒体地址传入扩展扫描缓存
 ├── icons/
 │   ├── icon.svg        # UI 使用的矢量图标
 │   ├── icon-16.png     # 工具栏小图标
@@ -415,7 +430,8 @@ download_image/
 ├── TODO.md             # 3.7.0 已完成任务和后续路线图
 ├── README.md           # 中文和英文项目文档
 ├── scripts/
-│   └── package-extension.sh          # 校验、打包 ZIP 并同步解压目录
+│   ├── package-extension.sh          # 校验、打包 ZIP 并同步解压目录
+│   └── verify.sh                     # 本地与 CI 共用的完整验证入口
 ├── tests/
 │   ├── extension-regression.test.js  # 发布元数据、入口和 UI 契约回归
 │   ├── smart-collections.test.js     # 智能集合规则回归
@@ -428,11 +444,12 @@ download_image/
 
 本项目不依赖构建工具或第三方 npm 包，修改文件后可以直接在 Chrome 扩展管理页重新加载。
 
+媒体候选地址、格式和类型判定统一维护在 `media-core.js`，供侧边栏、后台与注入扫描器复用；页面卡片和素材库卡片共用缩略图创建与加载组件。新增规则优先扩展共享模块，并为纯逻辑或调用边界补充行为测试。
+
 提交代码前可以运行：
 
 ```bash
-node --check popup.js
-node --check service-worker.js
+bash scripts/verify.sh
 ```
 
 生成可发布的扩展压缩包并同时执行 manifest、资源和 JavaScript 语法检查：
@@ -561,6 +578,15 @@ Image Collector is an open-source Chrome extension built with Chrome Manifest V3
 - Configure shortcuts for toggling the side panel and for scanning current or selected tabs
 - Save a webpage image to an existing local collection from the context menu
 - Support dark mode, compact mode, keyboard focus, and following the active page's default font size and zoom
+- Sniff videos with passive request observation across Weibo, Instagram, X/Twitter, and Facebook without blocking or modifying traffic
+- Detect m3u8/HLS and MPD/DASH manifests plus direct video files, picking the highest-quality variant and merging segments
+- Download the current video from the context menu, routing streams through segment merging and direct files through normal downloads
+- List sniffed videos by platform and type in a side-panel view with per-item downloads; AES-128 is supported while DRM is explicitly refused
+- Merge sniffed videos into the current-page result grid as first-class items, filterable by the dedicated Video format, with sniffing enabled by default and signature-only CDN videos recognised
+- Scan browser Performance resource entries to recover real media URLs behind MSE playback (e.g. Instagram Reels blob sources), grouping segments by host and path to avoid duplicate cards; audio-only DASH tracks (such as Weibo `label=dash_audio`) are filtered out and the highest resolution rendition wins for the same clip
+- An always-visible Video quick filter with a count sits in the results heading for one-click video-only view; videos are excluded from image-dimension probe failure notices
+- Video cards load their first frame through a `<video>` element as a static poster, so the frame is visible without playing; manifests and hotlink-blocked sources fall back to a Video badge
+- Video downloads carry the source page Referer and save the real media, preventing hotlink-protected sites from saving an `.html` error page; ordinary images keep the direct download path
 
 ### Installation
 
@@ -885,7 +911,13 @@ download_image/
 ├── popup.css           # Side panel layout, styling, and interaction states
 ├── popup.js            # Scanning, filtering, categorization, selection, and messages
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
+├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
 ├── service-worker.js   # Background downloads and ZIP generation
+├── video-core.js       # Pure logic for platform detection and HLS/DASH parsing
+├── video-sniffer.js    # Network request sniffing and stream segment downloads
+├── x-media-core.js     # X response media parsing and CDN URL validation
+├── x-media-observer.js # Observe copies of X API responses in the page world
+├── x-media-bridge.js   # Validated media descriptors for the extension scanner
 ├── icons/
 │   ├── icon.svg        # Vector icon used by the UI
 │   ├── icon-16.png     # Small toolbar icon
@@ -899,7 +931,8 @@ download_image/
 ├── TODO.md             # 3.7.0 checklist and future roadmap
 ├── README.md           # Chinese and English documentation
 ├── scripts/
-│   └── package-extension.sh          # Validate, package the ZIP, and sync the unpacked directory
+│   ├── package-extension.sh          # Validate, package the ZIP, and sync the unpacked directory
+│   └── verify.sh                     # Shared local and CI verification entry point
 ├── tests/
 │   ├── extension-regression.test.js  # Release metadata, entry-point, and UI contract checks
 │   ├── smart-collections.test.js     # Smart-collection rule checks
@@ -912,11 +945,12 @@ download_image/
 
 The project has no build step and no third-party npm dependencies. After editing a file, reload the extension from the Chrome extensions page.
 
+Media candidates, formats, and type rules live in `media-core.js`, shared by the side panel, worker, and injected scanner. Page and library cards use the same thumbnail creation and loading components. Extend shared rules and cover their behavior or integration boundaries when adding support.
+
 Before committing changes, run:
 
 ```bash
-node --check popup.js
-node --check service-worker.js
+bash scripts/verify.sh
 ```
 
 Generate a publishable extension archive while validating the manifest, the assets, and the JavaScript syntax:

@@ -1,4 +1,4 @@
-importScripts('library.js');
+importScripts('library.js', 'media-core.js', 'video-core.js', 'video-sniffer.js');
 
 const MIME_EXTENSIONS = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
@@ -8,7 +8,8 @@ const MIME_EXTENSIONS = {
 };
 const FORMAT_EXTENSIONS = {
   jpeg: '.jpg', png: '.png', gif: '.gif', webp: '.webp', avif: '.avif', svg: '.svg',
-  mp4: '.mp4', m4v: '.m4v', mov: '.mov', webm: '.webm', ogv: '.ogv'
+  mp4: '.mp4', m4v: '.m4v', mov: '.mov', webm: '.webm', ogv: '.ogv',
+  video: '.mp4', m3u8: '.ts', mpd: '.mp4'
 };
 const activeJobs = new Map();
 const downloadQueue = [];
@@ -16,6 +17,10 @@ let queueRunning = false;
 const metadataCache = new Map();
 const METADATA_CACHE_TTL = 5 * 60 * 1000;
 const IMAGE_REQUEST_TIMEOUT_MS = 15000;
+// Video files are far larger than images. Cap the fetched bytes so a single
+// misbehaving CDN cannot exhaust the worker's memory when building a data URL.
+const VIDEO_FETCH_TIMEOUT_MS = 60000;
+const VIDEO_FETCH_MAX_BYTES = 512 * 1024 * 1024;
 const METADATA_REQUEST_TIMEOUT_MS = 10000;
 const MAX_ZIP_IMAGES = 1000;
 // Must match MAX_METADATA_INSPECTIONS in popup.js: one HEAD request per image.
@@ -50,7 +55,8 @@ const WORKER_TRANSLATIONS = {
     prepareRead: '准备读取图片', reading: '正在读取 {current}/{total}：{name}', readCount: '已读取 {count}/{total} 张图片', noZipImages: '没有可加入 ZIP 的图片', cannotRead: '图片无法读取，可能受跨域或防盗链限制', zipLimit: 'ZIP 已达到图片数量或总大小上限', zipTimeout: 'ZIP 读取时间已达到上限', compressing: '正在压缩 {count} 张图片', zipSubmitted: 'ZIP 已提交下载，共 {count} 张图片', zipFailed: 'ZIP 下载失败',
     taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
     downloadFailed: '下载失败', readFailed: '读取失败', queueFailed: '下载任务失败',
-    loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应'
+    loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应',
+    downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '大部分分片下载失败，视频未生成', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭'
   },
   en: {
     scan: 'Scan current page', downloadImage: 'Download this image', favoriteImage: 'Favorite this image',
@@ -60,7 +66,8 @@ const WORKER_TRANSLATIONS = {
     prepareRead: 'Preparing to read images', reading: 'Reading {current}/{total}: {name}', readCount: 'Read {count}/{total} image(s)', noZipImages: 'No images could be added to the ZIP', cannotRead: 'Images could not be read; cross-origin or hotlink protection may be blocking access', zipLimit: 'The ZIP reached its image-count or total-size limit', zipTimeout: 'ZIP reading reached its time limit', compressing: 'Compressing {count} image(s)', zipSubmitted: 'ZIP download submitted with {count} image(s)', zipFailed: 'ZIP download failed',
     taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
     downloadFailed: 'Download failed', readFailed: 'Read failed', queueFailed: 'Download task failed',
-    loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond'
+    loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond',
+    downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'Most segments failed; no video was produced', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled'
   }
 };
 
@@ -97,6 +104,42 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === 'inspectImages') {
     inspectImages(message.images || []).then((result) => sendResponse(result));
+    return true;
+  }
+  // ---- Video sniffing (L2) and stream download (L3) -------------------------
+  if (message.type === 'xMediaDetected') {
+    if (_sender.id !== chrome.runtime.id || !/^https:\/\/([^/]+\.)?(x|twitter)\.com\//.test(_sender.url || '') || !Number.isInteger(_sender.tab?.id)) return false;
+    for (const item of (Array.isArray(message.media) ? message.media : []).slice(0, 1000)) {
+      if (item?.type !== 'video') continue;
+      try {
+        const url = new URL(item.url);
+        if (url.protocol !== 'https:' || !/^video\.twimg\.(com|cn)$/.test(url.hostname)) continue;
+        VideoSniffer.rememberVideoTabUrl(_sender.tab.id, _sender.url);
+        VideoSniffer.observeVideoRequest({ tabId: _sender.tab.id, url: url.href });
+      } catch { /* Ignore invalid media descriptors. */ }
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+  if (message.type === 'getVideoSniffState') {
+    VideoSniffer.loadVideoSniffState().then(() => sendResponse({ ok: true, enabled: VideoSniffer.isEnabled() }));
+    return true;
+  }
+  if (message.type === 'setVideoSniffing') {
+    VideoSniffer.setVideoSniffing(Boolean(message.enabled)).then((enabled) => sendResponse({ ok: true, enabled }));
+    return true;
+  }
+  if (message.type === 'getSniffedVideos') {
+    VideoSniffer.loadVideoSniffState().then(() => sendResponse({ ok: true, videos: VideoSniffer.getSniffedVideos(message.tabId) }));
+    return true;
+  }
+  if (message.type === 'clearSniffedVideos') {
+    VideoSniffer.clearSniffedVideos(message.tabId);
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (message.type === 'downloadStream') {
+    enqueueVideoDownload(message.media || {}, message, message.jobId).then((result) => sendResponse(result));
     return true;
   }
   if (message.type === 'cacheImage') {
@@ -137,13 +180,43 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   return false;
 });
 
+// ---- L2: passive network sniffing -------------------------------------------
+// MV3 webRequest is observational (no blocking). We only read response headers
+// to discover media URLs the page itself fetched; nothing is modified or blocked.
+void VideoSniffer.loadVideoSniffState();
+try {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (details.type === 'main_frame') VideoSniffer.rememberVideoTabUrl(details.tabId, details.url);
+      // Requests without response headers (e.g. media elements) are classified by URL.
+      VideoSniffer.observeVideoRequest(details);
+    },
+    { urls: ['<all_urls>'] }
+  );
+  chrome.webRequest.onResponseStarted.addListener(
+    (details) => VideoSniffer.observeVideoRequest(details),
+    { urls: ['<all_urls>'] },
+    ['responseHeaders']
+  );
+} catch {
+  // Some browsers do not expose webRequest to side-panel extensions; the
+  // page-DOM video scan (L1) remains fully functional without passive sniffing.
+}
+
+// Keep the embedding page URL per tab so CDN requests can be attributed to a
+// platform even when the media host itself is generic.
+chrome.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || (changeInfo.status === 'complete' && tab?.url)) VideoSniffer.rememberVideoTabUrl(tabId, tab.url);
+});
+
 const CONTEXT_MENU_IDS = {
   root: 'image-collector-root',
   scan: 'image-collector-scan-page',
   download: 'image-collector-download-image',
   favorite: 'image-collector-favorite-image',
   collection: 'image-collector-save-collection',
-  collectionItemPrefix: 'image-collector-collection-'
+  collectionItemPrefix: 'image-collector-collection-',
+  downloadVideo: 'image-collector-download-video'
 };
 
 async function configureSidePanel() {
@@ -231,6 +304,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     handleContextDownload(info, tab).catch(() => {});
     return;
   }
+  if (info.menuItemId === CONTEXT_MENU_IDS.downloadVideo) {
+    handleContextVideoDownload(info, tab).catch(() => {});
+    return;
+  }
   if (info.menuItemId === CONTEXT_MENU_IDS.favorite) handleContextFavorite(info, tab).catch(() => {});
   if (String(info.menuItemId || '').startsWith(CONTEXT_MENU_IDS.collectionItemPrefix)) {
     const collectionId = String(info.menuItemId).slice(CONTEXT_MENU_IDS.collectionItemPrefix.length);
@@ -246,6 +323,7 @@ async function createContextMenus() {
   chrome.contextMenus.create({ id: CONTEXT_MENU_IDS.root, title: 'Image Collector', contexts: ['page', 'image'] });
   chrome.contextMenus.create({ parentId: CONTEXT_MENU_IDS.root, id: CONTEXT_MENU_IDS.scan, title: workerText(language, 'scan'), contexts: ['page'] });
   chrome.contextMenus.create({ parentId: CONTEXT_MENU_IDS.root, id: CONTEXT_MENU_IDS.download, title: workerText(language, 'downloadImage'), contexts: ['image'] });
+  chrome.contextMenus.create({ parentId: CONTEXT_MENU_IDS.root, id: CONTEXT_MENU_IDS.downloadVideo, title: workerText(language, 'downloadVideo'), contexts: ['video'] });
   chrome.contextMenus.create({ parentId: CONTEXT_MENU_IDS.root, id: CONTEXT_MENU_IDS.favorite, title: workerText(language, 'favoriteImage'), contexts: ['image'] });
   if (collections.length) {
     chrome.contextMenus.create({ parentId: CONTEXT_MENU_IDS.root, id: CONTEXT_MENU_IDS.collection, title: workerText(language, 'saveToCollection'), contexts: ['image'] });
@@ -341,6 +419,36 @@ async function handleContextDownload(info, tab) {
   enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language);
 }
 
+function enqueueVideoDownload(media, settings = {}, jobId = createJobId()) {
+  const candidate = VideoCore.classifyVideoRequest(media.url, { pageUrl: media.pageUrl, contentType: media.contentType || media.mime });
+  const descriptor = { ...media, ...candidate };
+  if (descriptor.kind === 'manifest') {
+    return enqueueJob(jobId, [descriptor], () => VideoSniffer.downloadStreamJob(descriptor, Boolean(settings.saveAs), jobId, settings), 'video', settings.language);
+  }
+  const image = { ...descriptor, displayUrl: descriptor.url, source: 'VIDEO', frameUrl: descriptor.pageUrl,
+    videoMedia: true, original: true, candidateUrls: [descriptor.url] };
+  return enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language);
+}
+
+async function handleContextVideoDownload(info, tab) {
+  const url = info.srcUrl || '';
+  if (!url) return;
+  await VideoSniffer.loadVideoSniffState();
+  const settings = await chrome.storage.local.get({ saveAs: true, conflictAction: 'uniquify', language: null });
+  settings.language = settings.language || await getLanguage();
+  const pageUrl = tab?.url || '';
+  const candidate = VideoCore.classifyVideoRequest(url, { pageUrl })
+    || { url, platform: VideoCore.detectPlatform(url, pageUrl), kind: 'direct', format: VideoCore.extensionOf(url) || 'video', confidence: 1 };
+  const media = {
+    url, pageUrl,
+    platform: candidate.platform,
+    kind: candidate.kind,
+    format: candidate.format,
+    contentType: candidate.contentType || ''
+  };
+  return enqueueVideoDownload(media, settings);
+}
+
 async function handleContextFavorite(info, tab) {
   const image = contextImage(info, tab);
   if (!image) return;
@@ -415,20 +523,13 @@ async function saveDownloadRecord(kind, images, result, jobId = '', language = '
 }
 
 function imageCandidates(image) {
-  const originals = Array.isArray(image?.originalCandidates) ? image.originalCandidates : [];
-  // 3.7.0：下载时先尝试全部原图候选，缩略图（displayUrl）留在后面作为回退。
-  return [...new Set([image?.url, ...originals, image?.originalUrl, image?.displayUrl, image?.sourceUrl, ...(Array.isArray(image?.candidateUrls) ? image.candidateUrls : [])]
-    .map((url) => String(url || '').trim())
-    .filter(Boolean))];
+  return MediaCore.candidates(image);
 }
 
 // Instagram 图片/Reels 落在带签名的 CDN 上，且强制校验来自 instagram.com 的 Referer。
 // 没有正确 Referer 时 CDN 返回 403 或 HTML 登录页，下载/预览都会失败。
 function isInstagramCdnUrl(rawUrl) {
-  try {
-    const host = new URL(String(rawUrl || '')).hostname.toLowerCase();
-    return /(^|\.)cdninstagram\.com$/.test(host) || /^scontent-[^.]+\.[^.]+\.fbcdn\.net$/.test(host);
-  } catch { return false; }
+  return MediaCore.isInstagramCdnUrl(rawUrl);
 }
 
 function imageReferrerRule(image, id) {
@@ -461,7 +562,7 @@ function imageReferrerRule(image, id) {
   return {
     id, priority: 1,
     action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: referer }] },
-    condition: { regexFilter, isUrlFilterCaseSensitive: true, initiatorDomains: [chrome.runtime.id], resourceTypes: ['image', 'xmlhttprequest'], requestMethods: ['get', 'head'] }
+    condition: { regexFilter, isUrlFilterCaseSensitive: true, initiatorDomains: [chrome.runtime.id], resourceTypes: ['image', 'xmlhttprequest', 'media'], requestMethods: ['get', 'head'] }
   };
 }
 
@@ -498,7 +599,44 @@ function prepareImageRequest(image) {
   return imageReferrerQueue;
 }
 
-async function downloadFileWithFallback(image, saveAs, settings) {
+// Video CDNs (Weibo, Meta, X) enforce hotlink protection via the Referer
+// header. chrome.downloads.download({url}) issues a bare request that DNR cannot
+// reliably decorate with a Referer, so the server returns an HTML error page
+// that Chrome saves as ".html" with a download failure. Fetching the bytes
+// first goes through our DNR referer rule (resourceTypes: xmlhttprequest), and
+// a data URL download then preserves the real media and filename.
+function isVideoMediaRecord(image) {
+  // Binary responses still need the existing fetch download path, even when
+  // their server supplies no video format or MIME information.
+  return MediaCore.isVideoRecord(image) || String(image?.mime || image?.contentType || '').toLowerCase() === 'application/octet-stream';
+}
+
+async function downloadVideoByFetch(image, saveAs, settings, job) {
+  const fetched = await readImageWithFallback(image, { controllers: job?.controllers || new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
+  const mime = fetched.contentType && fetched.contentType !== 'application/octet-stream'
+    ? fetched.contentType : 'video/mp4';
+  const dataUrl = `data:${mime};base64,${toBase64(fetched.data)}`;
+  const downloadId = await chrome.downloads.download({
+    url: dataUrl,
+    filename: normalizeName(image, fetched.contentType, settings),
+    saveAs,
+    conflictAction: normalizeConflictAction(settings.conflictAction)
+  });
+  return { downloadId, url: fetched.url };
+}
+
+async function downloadFileWithFallback(image, saveAs, settings, job) {
+  // Video media must be fetched with our DNR referer rule, then saved from a
+  // data URL; a direct chrome.downloads.download() loses the Referer and gets
+  // an HTML hotlink-error page saved as .html (see video download bug).
+  if (isVideoMediaRecord(image)) {
+    try {
+      return await downloadVideoByFetch(image, saveAs, settings, job);
+    } catch (videoError) {
+      // Fall through to the raw URL path as a last resort.
+      console.warn('video fetch download failed, falling back to direct URL', videoError);
+    }
+  }
   let lastError = null;
   for (const url of imageCandidates(image)) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -519,7 +657,7 @@ async function downloadFileWithFallback(image, saveAs, settings) {
   throw lastError || new Error('No image URL available');
 }
 
-async function readImageWithFallback(image, job, maxBytes = Infinity) {
+async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs = IMAGE_REQUEST_TIMEOUT_MS) {
   await prepareImageRequest(image);
   let lastError = null;
   for (const url of imageCandidates(image)) {
@@ -529,7 +667,7 @@ async function readImageWithFallback(image, job, maxBytes = Infinity) {
       const timeoutId = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, IMAGE_REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
       job.controllers.add(controller);
       try {
         const response = await fetch(url, { credentials: 'omit', redirect: 'follow', signal: controller.signal });
@@ -632,7 +770,7 @@ async function downloadImages(images, saveAs, jobId, settings = {}) {
       detail: workerText(language, 'submitting', { current: index + 1, total, name: normalizeName(image, '', settings) })
     });
     try {
-      const { downloadId } = await downloadFileWithFallback(image, saveAs, settings);
+      const { downloadId } = await downloadFileWithFallback(image, saveAs, settings, job);
       job.downloadIds.add(downloadId);
       if (job.cancelled) {
         await chrome.downloads.cancel(downloadId).catch(() => {});
@@ -776,7 +914,11 @@ async function probeImageMetadata(url, deadline) {
 // to tell those apart: collapsing them into "no metadata" is what made a slow
 // network look like a page whose images simply carry no size (3.5.0).
 async function inspectImages(images) {
-  const source = [...new Map(images.slice(0, MAX_METADATA_INSPECTIONS).filter((image) => image?.url).map((image) => [image.url, image])).values()];
+  // Knowing dimensions does not provide byte size or MIME. Only video records
+  // bypass static-image metadata inspection.
+  const source = [...new Map(images.slice(0, MAX_METADATA_INSPECTIONS)
+    .filter((image) => image?.url && !MediaCore.isVideoRecord(image))
+    .map((image) => [image.url, image])).values()];
   const deadline = Date.now() + METADATA_INSPECT_BUDGET_MS;
   const items = [];
   let failed = 0;
@@ -1024,15 +1166,7 @@ function pageFolderFor(image) {
 function safeSegment(value) { return String(value ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim() || 'other'; }
 
 function formatFromUrl(url) {
-  try {
-    const parsed = new URL(url);
-    const queryHint = parsed.searchParams.get('format') || parsed.searchParams.get('fm') || '';
-    const extension = (queryHint || parsed.pathname.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (extension === 'jpg' || extension === 'jpeg') return 'jpeg';
-    if (['png', 'gif', 'webp', 'avif', 'svg'].includes(extension)) return extension;
-    if (['mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(extension)) return extension;
-  } catch { /* Keep the fallback format. */ }
-  return 'other';
+  return MediaCore.formatFromUrl(url);
 }
 
 function hostnameFor(url) {

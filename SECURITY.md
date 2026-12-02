@@ -2,7 +2,7 @@
 
 ## 权限用途
 
-`activeTab` 用于用户主动打开扩展后的当前页面扫描；`tabs` 用于读取当前窗口的标签页列表并支持多页面采集；`scripting` 用于向用户选择的页面注入扫描函数；`downloads` 用于提交普通图片和 ZIP 下载；`storage`、IndexedDB 和 `contextMenus` 分别用于保存设置、素材库数据和右键操作；`sidePanel` 用于侧边栏界面；`declarativeNetRequestWithHostAccess` 用于给扩展自身发起的图片请求补上来源页 Referer，以绕过防盗链。该能力只修改扩展自身请求的 `referer` 请求头，条件限定为 `initiatorDomains` 为扩展自身、资源类型为 `image` 与 `xmlhttprequest`、方法为 `GET` 与 `HEAD`，并通过会话规则实现，浏览器重启后自动失效。
+`activeTab` 用于用户主动打开扩展后的当前页面扫描；`tabs` 用于读取当前窗口的标签页列表并支持多页面采集；`scripting` 用于向用户选择的页面注入扫描函数；`downloads` 用于提交普通图片和 ZIP 下载；`storage`、IndexedDB 和 `contextMenus` 分别用于保存设置、素材库数据和右键操作；`sidePanel` 用于侧边栏界面；`declarativeNetRequestWithHostAccess` 用于给扩展自身发起的媒体请求补上来源页 Referer，以绕过防盗链。该能力只修改扩展自身请求的 `referer` 请求头，条件限定为 `initiatorDomains` 为扩展自身、资源类型为 `image`、`xmlhttprequest` 与 `media`、方法为 `GET` 与 `HEAD`，并通过会话规则实现，浏览器重启后自动失效。
 
 ## 权限范围结论（2026-09-11 真机验收）
 
@@ -12,6 +12,9 @@
 - 远程图片的读取失败（防盗链 403、404/410、超时、异常 `Content-Type`、超出字节预算）都会被归类保留为可重试状态，不会写入 ZIP。
 
 ## 数据边界
+
+- X/Twitter 页面在文档开始时观察站点自身 Fetch/XHR 接口响应副本，提取原图和完整视频变体；不额外调用登录接口，不传递请求头、Cookie 或完整响应内容。页面与扩展之间只传递经过 HTTPS 和 twimg CDN 域名校验的媒体描述，页面缓存按站内路由隔离，最多保留 1000 项。
+- `webRequest` 被动读取媒体请求地址和响应类型，视频嗅探结果保存在本机内存与会话缓存中。
 
 - 图片、缓存、素材集合和历史记录只保存在当前浏览器的本地存储中。
 - 设置同步只同步扫描规则、站点适配器和下载偏好，不同步图片、缓存和历史记录。

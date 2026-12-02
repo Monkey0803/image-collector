@@ -15,6 +15,12 @@ required_files=(
   popup.css
   popup.js
   library.js
+  media-core.js
+  video-core.js
+  video-sniffer.js
+  x-media-core.js
+  x-media-observer.js
+  x-media-bridge.js
   service-worker.js
   icons/icon-16.png
   icons/icon-32.png
@@ -24,11 +30,8 @@ required_files=(
 
 for file in "${required_files[@]}"; do
   [[ -f "$project_dir/$file" ]] || { echo "Missing extension file: $file" >&2; exit 1; }
+  if [[ "$file" == *.js ]]; then node --check "$project_dir/$file"; fi
 done
-
-node --check "$project_dir/popup.js"
-node --check "$project_dir/library.js"
-node --check "$project_dir/service-worker.js"
 
 mkdir -p "$output_dir"
 rm -f "$output_path"

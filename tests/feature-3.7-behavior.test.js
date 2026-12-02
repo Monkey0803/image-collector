@@ -26,6 +26,7 @@ function between(startMarker, endMarker) {
 // tiny document stub so document.baseURI resolves relative URLs.
 function createHelpers() {
   const context = {
+    MediaCore: require('../media-core.js'),
     URL,
     document: { baseURI: 'https://example.com/' },
   };
@@ -60,9 +61,19 @@ test('platformOriginalUrl leaves non-target URLs untouched', () => {
   const { platformOriginalUrl } = createHelpers();
   assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc.jpg?name=orig'), '');
   assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc.jpg?name=custom'), '');
-  assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc.jpg'), '');
+  assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc.jpg'), 'https://pbs.twimg.com/media/abc.jpg?name=orig');
   assert.equal(platformOriginalUrl('https://cdn.example.com/a.jpg?name=small'), '');
   assert.equal(platformOriginalUrl(''), '');
+});
+
+test('X original images support numeric sizes and legacy suffixes without changing avatars', () => {
+  const { platformOriginalUrl } = createHelpers();
+  assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc?format=jpg&name=4096x4096'),
+    'https://pbs.twimg.com/media/abc?format=jpg&name=orig');
+  assert.equal(platformOriginalUrl('https://pbs.twimg.com/media/abc.jpg:large'),
+    'https://pbs.twimg.com/media/abc.jpg?name=orig');
+  assert.equal(platformOriginalUrl('https://pbs.twimg.com/profile_images/123/avatar.jpg?name=small'), '');
+  assert.equal(platformOriginalUrl('https://video.twimg.com/ext_tw_video/123/a.mp4?name=small'), '');
 });
 
 // ------------------------------------------------------------------ animated URL recognition
@@ -138,7 +149,7 @@ test('formatCategory routes animated formats to the animated bucket', () => {
 // ------------------------------------------------------------------ animated preview detection
 
 function createPreviewHelpers() {
-  const context = { URL };
+  const context = { URL, MediaCore: require('../media-core.js') };
   vm.createContext(context);
   // previewCandidates is a top-level function; extract it with its helper block.
   vm.runInContext(between('function previewCandidates(image, preferDisplay = false) {', '// 动图预览：'), context);

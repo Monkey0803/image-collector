@@ -1,0 +1,105 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const worker = fs.readFileSync(path.join(__dirname, '..', 'service-worker.js'), 'utf8');
+const MediaCore = require('../media-core.js');
+const VideoCore = require('../video-core.js');
+
+function section(from, to, source = worker) {
+  const start = source.indexOf(from);
+  const end = source.indexOf(to, start);
+  assert.ok(start >= 0 && end > start);
+  return source.slice(start, end);
+}
+
+test('sniff-panel download messages use the file pipeline for MP4 and stream assembly for HLS', async () => {
+  const context = { MediaCore, VideoCore, createJobId: () => 'job',
+    enqueueJob: async (id, images, run) => run(),
+    runDownloadJob: async (kind, images) => ({ ok: true, pipeline: 'file', images }),
+    VideoSniffer: { loadVideoSniffState: async () => {}, downloadStreamJob: async (media) => ({ ok: true, pipeline: 'stream', media }) }
+  };
+  vm.createContext(context);
+  if (worker.includes('function enqueueVideoDownload(')) {
+    vm.runInContext(section('function enqueueVideoDownload(', 'async function handleContextVideoDownload('), context);
+  }
+  const handler = section("  if (message.type === 'downloadStream')", "  if (message.type === 'cacheImage')");
+  vm.runInContext(`this.dispatch = (message, sendResponse) => { ${handler} };`, context);
+  const dispatch = (media) => new Promise((resolve) => context.dispatch({ type: 'downloadStream', media }, resolve));
+  const direct = await dispatch({ url: 'https://video.twimg.com/a.mp4', kind: 'direct', pageUrl: 'https://x.com/home' });
+  assert.equal(direct.pipeline, 'file');
+  assert.equal(direct.images[0].videoMedia, true);
+  assert.equal(direct.images[0].pageUrl, 'https://x.com/home');
+  const stream = await dispatch({ url: 'https://video.twimg.com/a.m3u8', kind: 'manifest' });
+  assert.equal(stream.pipeline, 'stream');
+});
+
+test('known image dimensions still allow file size and MIME inspection while videos are skipped', async () => {
+  const inspected = [];
+  const context = { MediaCore, Date, Map, MAX_METADATA_INSPECTIONS: 1000, METADATA_INSPECT_BUDGET_MS: 25000,
+    METADATA_CACHE_TTL: 1000, metadataCache: new Map(), pruneMetadataCache() {}, prepareImageRequest: async () => {},
+    probeImageMetadata: async (url) => { inspected.push(url); return { url, size: 12345, mime: 'image/jpeg' }; }
+  };
+  vm.createContext(context);
+  vm.runInContext(section('async function inspectImages(', 'async function fetchWithTimeout(') + '\nthis.inspect = inspectImages;', context);
+  const result = await context.inspect([
+    { url: 'https://example.com/photo.jpg', format: 'jpeg', dimensionsResolved: true },
+    { url: 'https://example.com/clip.mp4', format: 'mp4' },
+    { url: 'https://example.com/live', videoSniffed: true }
+  ]);
+  assert.deepEqual(inspected, ['https://example.com/photo.jpg']);
+  assert.equal(result.items[0].size, 12345);
+  assert.equal(result.items[0].mime, 'image/jpeg');
+});
+
+test('incomplete historical metadata is inspected again instead of reused indefinitely', async () => {
+  const popup = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  const url = 'https://example.com/photo.jpg';
+  const requests = [];
+  const context = { Set, Map, MAX_METADATA_INSPECTIONS: 1000,
+    state: { images: [{ url, width: 120, height: 80 }], scanId: 1, scanStats: {} },
+    ImageCollectorDB: { getScanImages: async () => [{ url, size: 0, mime: '' }], upsertImages: async () => {} },
+    chrome: { runtime: { sendMessage: async (message) => {
+      requests.push(message);
+      return { items: [{ url, size: 12345, mime: 'image/jpeg' }] };
+    } } },
+    t: (key) => key, withTimeout: (work) => work(), updateScanStats() {}, updateRangeLimits() {}, applyFilters() {}, refreshLibraryData: async () => {}
+  };
+  vm.createContext(context);
+  vm.runInContext(section('async function loadImageMetadata(', '// 3.5.0: metadata can be missing', popup) + '\nthis.load = loadImageMetadata;', context);
+  await context.load(1, { reusableUrls: new Set([url]), previousScan: { id: 'previous' } });
+  assert.equal(requests.length, 1);
+  assert.equal(context.state.images[0].size, 12345);
+  assert.equal(context.state.scanStats.metadataReused, 0);
+});
+
+test('video fetch applies the video deadline to the controller used by the actual request', async () => {
+  const timers = new Map();
+  const requests = [];
+  const job = { controllers: new Set() };
+  let id = 0;
+  const context = { MediaCore, AbortController, Set, Uint8Array,
+    IMAGE_REQUEST_TIMEOUT_MS: 15000, VIDEO_FETCH_TIMEOUT_MS: 60000, VIDEO_FETCH_MAX_BYTES: 1000000,
+    setTimeout: (fn, ms) => { const key = ++id; timers.set(key, { fn, ms }); return key; },
+    clearTimeout: (key) => timers.delete(key), prepareImageRequest: async () => {},
+    imageCandidates: MediaCore.candidates,
+    fetch: async (url, options) => {
+      requests.push({ signal: options.signal, deadlines: [...timers.values()].map((timer) => timer.ms), controllers: [...job.controllers] });
+      return { ok: true, headers: { get: (name) => name === 'content-type' ? 'video/mp4' : '1' } };
+    },
+    readResponseBytes: async () => new Uint8Array([1]), toBase64: () => 'AQ==',
+    normalizeName: () => 'clip.mp4', normalizeConflictAction: () => 'uniquify',
+    chrome: { downloads: { download: async () => 42 } }
+  };
+  vm.createContext(context);
+  vm.runInContext(section('async function readImageWithFallback(', 'async function readResponseBytes('), context);
+  vm.runInContext(section('async function downloadVideoByFetch(', 'async function downloadFileWithFallback(') + '\nthis.download = downloadVideoByFetch;', context);
+  const result = await context.download({ url: 'https://video.twimg.com/clip.mp4' }, false, {}, job);
+  assert.equal(result.downloadId, 42);
+  assert.deepEqual(requests[0].deadlines, [60000]);
+  assert.equal(requests[0].controllers.length, 1);
+  assert.equal(requests[0].controllers[0].signal, requests[0].signal);
+  assert.equal(job.controllers.size, 0);
+  assert.equal(timers.size, 0);
+});

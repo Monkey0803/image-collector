@@ -782,3 +782,45 @@ Last updated: 2026-11-19
 - [x] Cover the cap and session-rule adoption: reaching the 1000-rule cap evicts the oldest rule, and startup adopts only existing session rules whose ids fall inside the managed range.
 - [x] Cover the degraded path: a missing `declarativeNetRequest` capability must report failure instead of throwing.
 - [x] Fix any real defect the tests uncover; if they all pass with no product-code change, this version commits tests only and publishes no new artifact.
+
+## 视频嗅探与下载
+
+- [x] 新增 `video-core.js` 纯逻辑模块：平台识别（微博、Instagram、X/Twitter、Facebook）、视频请求分类、HLS 主/媒体清单与 DASH MPD 解析、文件名安全处理。
+- [x] 修复 Meta 系 CDN 归属冲突：以 `scontent-` 与 `video-*.fbcdn.net` 强信号区隔 Instagram 与 Facebook，避免误标。
+- [x] L1：页面注入扫描保留 `<video>`、`videoSrc`、`data-livephoto` 等视频来源，动态图仍按真实 MIME 保存。
+- [x] L2：在 Service Worker 中以 `webRequest` 被动监听请求，按标签页缓存并持久化嗅探结果，不拦截或修改网络流量。
+- [x] L3：实现 m3u8/mpd 清单解析、master 变体择优、分片下载合并、AES-128 解密；DRM/SAMPLE-AES 明确拒绝。
+- [x] 增加视频右键菜单下载入口，直链与流媒体分流处理。
+- [x] 侧边栏增加视频嗅探面板与设置开关，中英文案完整覆盖新增界面。
+- [x] 更新打包脚本、CI 与 README，新增 `video-core.test.js` 与 `video-feature.test.js` 行为测试。
+- [x] 修复视频不可见：嗅探面板设为不收缩的 flex 项避免被挤出可视区；嗅探改为默认开启；签名 CDN 无后缀视频与 `application/octet-stream` 按平台信号识别为视频候选。
+- [x] 嗅探到的视频作为一级资源汇入结果网格，新增「视频」格式分类可单独筛选/勾选/下载；流媒体下载分流到分片合并链路，直链按真实视频后缀保存。
+- [x] 根本修复「仍只有图片」：MSE 播放的 `<video src=blob:>` 无法从 DOM 取到真实地址，改为在页面扫描中读取 Performance Resource Timing，按四平台 CDN 与媒体后缀抓出已加载的 .mp4/.m3u8/.mpd 地址汇入结果区；按 host+路径合并分片去重。
+- [x] 新增 `performance-media-scan.test.js`，在 VM 中模拟 blob 播放页面真实执行扫描函数，验证视频可被抓出、四平台识别、无关请求排除与分片去重。
+- [x] 修复「视频抓到了但看不到筛选」：在结果标题栏加入始终可见的「▶视频 N」快捷筛选按钮（原格式 tab 藏在折叠筛选面板里）；修复 applyLanguage 重建 innerHTML 时销毁 video 标签节点导致显示字面量 video 的问题；视频缩略图降级显示专用标识而非「预览不可用」。
+- [x] 视频不再进入静态图尺寸探测，避免误报「N 张图片未取到尺寸，点击重试」；视频卡片直接使用下载侧提供的体积信息。
+- [x] 视频卡片改用 `<video>` 加载首帧作为静态封面（`preload=metadata` + `#t=0.1` 定位），并让 DNR Referer 规则覆盖 `media` 资源类型；清单与防盗链拦截时回退为「▶ 视频」占位。
+- [x] 修复「视频能打开但只有黑屏」：微博等 DASH 片源把音轨与视频轨放在同一路径、仅以 `label=dash_audio` / `template=0x0.null` 区分，去重后可能只留下音轨。现按音轨特征直接排除，同一片源取最高分辨率；缩略图与预览遇到 `videoWidth === 0` 的音轨时自动换下一个候选。
+- [x] 修复视频下载保存成 `.html` 并报「无法从网站上提取文件」：`chrome.downloads.download({url})` 不带 Referer，视频 CDN 防盗链返回 HTML 错误页；改为对视频用 fetch（DNR 注入 Referer）读取字节后以 data URL 保存，普通图片保持原路径。
+- [ ] 真机验证四个平台在登录态下的实际嗅探命中率与 Referer 规则，持续作为验收项。
+
+### English
+
+- [x] Add the `video-core.js` pure-logic module: platform detection (Weibo, Instagram, X/Twitter, Facebook), video request classification, HLS master/media and DASH MPD playlist parsing, and safe filename handling.
+- [x] Fix Meta CDN attribution: distinguish Instagram from Facebook with the `scontent-` and `video-*.fbcdn.net` strong signals to prevent mislabelling.
+- [x] L1: keep the page-injection scan for `<video>`, `videoSrc`, and `data-livephoto` sources; animated images remain saved with their real MIME type.
+- [x] L2: passively observe requests in the service worker with `webRequest`, caching sniffed results per tab and persisting them without blocking or modifying traffic.
+- [x] L3: implement m3u8/mpd parsing, master variant selection, segment download and merge, and AES-128 decryption; explicitly refuse DRM/SAMPLE-AES.
+- [x] Add a video context-menu download entry, routing direct files and streams through separate paths.
+- [x] Add a video sniffing panel and settings toggle to the side panel with complete Chinese and English copy for the new UI.
+- [x] Update the packaging script, CI, and README, and add `video-core.test.js` and `video-feature.test.js` behavioural tests.
+- [x] Fix video invisibility: make the sniff panel a non-shrinking flex item so it is not squeezed out; default sniffing on; recognise signature-only CDN URLs and `application/octet-stream` as video candidates via platform signals.
+- [x] Merge sniffed videos into the result grid as first-class items with a dedicated Video format filter for selecting and downloading; route stream downloads through segment merging and save direct videos with real media extensions.
+- [x] Root-cause fix for "still only images": MSE playback exposes only `<video src=blob:>` in the DOM, so the page scan now reads Performance Resource Timing to recover already-loaded .mp4/.m3u8/.mpd URLs across the four platform CDNs, grouping segments by host + path to dedupe.
+- [x] Add `performance-media-scan.test.js`, executing the real collector in a VM against a simulated blob-playback page to verify video recovery, platform detection, unrelated-request exclusion, and segment dedupe.
+- [x] Fix "videos found but no filter visible": add an always-visible "▶ Video N" quick filter in the results heading (format tabs were buried in a collapsed panel); fix applyLanguage rebuilding innerHTML and destroying the video label node; show a video-specific thumbnail fallback instead of "preview unavailable".
+- [x] Exclude videos from static-image metadata probing so the misleading "N images without dimensions, click retry" notice no longer appears for video cards.
+- [x] Render video cards through a `<video>` element that loads the first frame as a static poster (`preload=metadata` plus a `#t=0.1` fragment), and extend the DNR Referer rule to the `media` resource type; manifests and hotlink-blocked sources fall back to the Video badge.
+- [x] Fix "the video opens on a black screen": Weibo-style DASH sources ship the audio and video tracks on the same path, separated only by `label=dash_audio` / `template=0x0.null`, so dedupe could keep the audio track. Audio-only tracks are now excluded, the highest resolution rendition wins per clip, and both the thumbnail and the preview fall through to the next candidate when `videoWidth === 0`.
+- [x] Fix videos downloading as ".html" with "could not extract file from website": `chrome.downloads.download({url})` omits Referer so video CDNs return an HTML hotlink page; video media now uses Referer-aware fetch and a data URL download while ordinary images keep the direct path.
+- [ ] Verify real-device sniffing hit rate and Referer rules across the four platforms while signed in; keep as a continuing acceptance item.

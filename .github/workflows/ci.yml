@@ -24,26 +24,8 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: JavaScript syntax
-        run: |
-          node --check popup.js
-          node --check library.js
-          node --check service-worker.js
-
-      - name: Regression tests
-        run: node tests/extension-regression.test.js
-
-      - name: Smart collection tests
-        run: node --test tests/smart-collections.test.js
-
-      - name: Image referrer rule tests
-        run: node --test tests/image-referrer-rules.test.js
-
-      - name: 3.7.0 feature behaviour tests
-        run: node --test tests/feature-3.7-behavior.test.js
-
-      - name: Packaging validation
-        run: bash scripts/package-extension.sh
+      - name: Verify tests, JavaScript syntax, and packaging
+        run: bash scripts/verify.sh
 
       - name: Packaged manifest matches the source manifest
         run: |

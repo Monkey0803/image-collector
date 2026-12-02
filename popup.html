@@ -132,6 +132,7 @@
             <button class="format-tab" type="button" data-format="webp" aria-pressed="false">WEBP <strong data-count>0</strong></button>
             <button class="format-tab" type="button" data-format="avif" aria-pressed="false">AVIF <strong data-count>0</strong></button>
             <button class="format-tab" type="button" data-format="animated" aria-pressed="false">动态图 <strong data-count>0</strong></button>
+            <button class="format-tab" type="button" data-format="video" aria-pressed="false"><span id="formatVideoLabel">视频</span> <strong data-count>0</strong></button>
             <button class="format-tab" type="button" data-format="other" aria-pressed="false">其它 <strong data-count>0</strong></button>
           </div>
         </div>
@@ -161,6 +162,7 @@
           <span id="resultCount" class="result-count">0 张图片</span>
           <label class="select-all"><input id="selectAll" type="checkbox" /><span>全选</span></label>
           <span id="selectedSummary" class="selection-summary">已选 0</span>
+          <button id="videoQuickFilter" class="video-quick-filter" type="button" aria-pressed="false" title="只看视频"><span class="video-quick-icon">▶</span><span id="videoQuickLabel">视频</span><strong id="videoQuickCount">0</strong></button>
           <label class="search-box" aria-label="搜索图片">
             <span aria-hidden="true">⌕</span>
             <input id="searchInput" type="search" placeholder="搜索文件名、域名或 URL" autocomplete="off" />
@@ -197,6 +199,27 @@
         </div>
         <div id="errorState" class="error-state" hidden></div>
       </section>
+
+      <details id="videoSniffPanel" class="video-sniff-panel">
+        <summary class="filter-summary">
+          <span class="filter-summary-copy"><span id="videoSniffEyebrow" class="eyebrow">VIDEO SNIFF</span><span id="videoSniffTitle" class="filter-title">视频嗅探</span></span>
+          <span class="filter-summary-meta"><span id="videoSniffStatus" class="filter-active-count">嗅探已关闭</span><span class="details-chevron" aria-hidden="true">⌄</span></span>
+        </summary>
+        <div class="video-sniff-content">
+          <p id="videoSniffHint" class="video-sniff-hint">被动监听当前标签页发出的视频请求，不拦截或修改网络流量</p>
+          <div class="video-sniff-toolbar">
+            <button id="videoSniffToggle" class="primary-button" type="button">开启嗅探</button>
+            <button id="videoSniffRefresh" class="subtle-button" type="button">刷新</button>
+            <button id="videoSniffClear" class="subtle-button danger" type="button">清空</button>
+          </div>
+          <p id="videoSniffCount" class="video-sniff-count" hidden></p>
+          <div id="sniffedVideoList" class="sniffed-video-list"></div>
+          <div id="sniffedVideoEmpty" class="video-sniff-empty" hidden>
+            <span>还没有嗅探到视频</span>
+            <small>开启嗅探后，播放页面上的视频或短视频，这里会列出检测到的媒体地址。</small>
+          </div>
+        </div>
+      </details>
 
       <section class="download-panel">
         <div class="download-caption">
@@ -424,6 +447,10 @@
       <section id="settingsView" class="history-view settings-view" hidden aria-label="扩展设置">
         <div class="section-heading"><div><p class="eyebrow">PREFERENCES</p><h2>设置与存储</h2></div><button id="refreshStorage" class="text-button" type="button">刷新</button></div>
         <div id="storageStats" class="storage-stats">正在读取本地存储…</div>
+        <section class="settings-card" aria-label="视频下载">
+          <div class="settings-card-heading"><div><p class="eyebrow">VIDEO</p><h3 id="videoSettingsTitle">视频下载</h3></div><span class="settings-card-hint" id="videoScopeHint">DRM 加密视频无法下载；流媒体会下载并合并分片后保存。</span></div>
+          <label class="sync-option"><input id="enableVideoSniff" type="checkbox" /><span><strong id="videoSniffSettingLabel">启用视频嗅探</strong><small id="videoSniffSettingHint">监听页面的视频请求并在“视频嗅探”面板中列出，支持微博、Instagram、X/Twitter 与 Facebook。</small></span></label>
+        </section>
         <section class="settings-card" aria-label="扫描规则">
           <div class="settings-card-heading"><div><p class="eyebrow">SCAN RULES</p><h3>自定义扫描规则</h3></div><span class="settings-card-hint">按当前网站生效</span></div>
           <label class="settings-field"><span>包含选择器</span><textarea id="includeSelectors" rows="2" placeholder="例如：.gallery img, picture source"></textarea><small>每行一个 CSS 选择器；为空时使用默认扫描器。</small></label>
@@ -495,6 +522,7 @@
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </main>
     <script src="library.js"></script>
+    <script src="media-core.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

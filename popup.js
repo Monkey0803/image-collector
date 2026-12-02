@@ -82,7 +82,10 @@ const state = {
   smartCollectionConfigInvalid: false,
   syncSettings: false,
   themeMode: 'auto',
-  compactMode: false
+  compactMode: false,
+  videoSniffEnabled: false,
+  sniffedVideos: [],
+  sniffLoading: false
 };
 
 const SMART_COLLECTIONS_VERSION = 1;
@@ -543,6 +546,8 @@ const els = {
   exportJson: $('#exportJson'), exportCsv: $('#exportCsv'),
   includeSelectors: $('#includeSelectors'), excludeSelectors: $('#excludeSelectors'), scanCssBackground: $('#scanCssBackground'), scanVideoPosters: $('#scanVideoPosters'), includeIframes: $('#includeIframes'), saveScanRules: $('#saveScanRules'), adapterHost: $('#adapterHost'), adapterSelector: $('#adapterSelector'), adapterAttributes: $('#adapterAttributes'), adapterCollection: $('#adapterCollection'), saveSiteAdapter: $('#saveSiteAdapter'), clearSiteAdapter: $('#clearSiteAdapter'), siteAdapterList: $('#siteAdapterList'), syncSettings: $('#syncSettings'), saveSyncSettings: $('#saveSyncSettings'), exportScanConfig: $('#exportScanConfig'), importScanConfig: $('#importScanConfig'), importScanConfigFile: $('#importScanConfigFile'),
   formatTabs: [...document.querySelectorAll('[data-format]')],
+  videoQuickFilter: $('#videoQuickFilter'), videoQuickLabel: $('#videoQuickLabel'), videoQuickCount: $('#videoQuickCount'),
+  videoSniffPanel: $('#videoSniffPanel'), videoSniffEyebrow: $('#videoSniffEyebrow'), videoSniffTitle: $('#videoSniffTitle'), videoSniffStatus: $('#videoSniffStatus'), videoSniffHint: $('#videoSniffHint'), videoSniffToggle: $('#videoSniffToggle'), videoSniffRefresh: $('#videoSniffRefresh'), videoSniffClear: $('#videoSniffClear'), videoSniffCount: $('#videoSniffCount'), sniffedVideoList: $('#sniffedVideoList'), sniffedVideoEmpty: $('#sniffedVideoEmpty'), enableVideoSniff: $('#enableVideoSniff'), videoSettingsTitle: $('#videoSettingsTitle'), videoScopeHint: $('#videoScopeHint'), videoSniffSettingLabel: $('#videoSniffSettingLabel'), videoSniffSettingHint: $('#videoSniffSettingHint'),
   grid: $('#imageGrid'), empty: $('#emptyState'), emptyClearFilters: $('#emptyClearFilters'), loading: $('#loadingState'), loadingLabel: $('#loadingLabel'), error: $('#errorState'),
   loadMoreImages: $('#loadMoreImages'), loadMoreLibrary: $('#loadMoreLibrary'),
   saveAs: $('#saveAs'), downloadAll: $('#downloadAllButton'), downloadAllCount: $('#downloadAllCount'), downloadAllLabel: $('#downloadAllLabel'), download: $('#downloadButton'), zip: $('#zipButton'), selectedCount: $('#selectedCount'),
@@ -607,6 +612,14 @@ async function consumePendingShortcut() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === 'xMediaDetected' && _sender.tab?.id === state.tabId && interactionReady && state.view === 'page' && state.tabScope === 'current') {
+    const tabId = state.tabId;
+    clearTimeout(state.xMediaRefreshTimer);
+    state.xMediaRefreshTimer = setTimeout(() => {
+      state.xMediaRefreshTimer = null;
+      if (state.tabId === tabId && state.view === 'page') void scanPage({ quiet: true });
+    }, 500);
+  }
   if (message?.type === 'downloadProgress' && message.jobId === state.downloadJobId) updateDownloadProgress(message);
   if (message?.type === 'downloadProgress' && state.view === 'tasks') scheduleTaskRefresh();
   // A background action with no visible surface failed; say so instead of staying silent.
@@ -759,6 +772,8 @@ async function init() {
   markInteractionReady();
   const scan = scanPage().catch(handleInitError);
   void recoverTaskState();
+  // Video sniffing state is secondary; load it without delaying first paint.
+  void loadVideoSniffState().then(() => loadSniffedVideos()).catch(() => {});
   // Library, preset and adapter rendering are all secondary to the current-page
   // results; start them after the scan is in flight so they never hold up first paint.
   void refreshLibraryData().then(() => { void updateViewTabsAvailability(); });
@@ -1038,6 +1053,17 @@ function bindEvents() {
     applyAppearance();
     await saveRuleConfiguration();
   });
+  on(els.videoSniffToggle, 'click', toggleVideoSniffing);
+  on(els.videoSniffRefresh, 'click', () => loadSniffedVideos());
+  on(els.videoSniffClear, 'click', clearSniffedVideos);
+  on(els.enableVideoSniff, 'change', async () => {
+    const enabled = Boolean(els.enableVideoSniff.checked);
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'setVideoSniffing', enabled });
+      state.videoSniffEnabled = Boolean(response?.enabled);
+      renderVideoSniffPanel();
+    } catch { /* ignore */ }
+  });
   on(els.openShortcuts, 'click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
   on(els.exportScanConfig, 'click', exportScanConfiguration);
   on(els.importScanConfig, 'click', () => els.importScanConfigFile?.click());
@@ -1046,6 +1072,11 @@ function bindEvents() {
     state.format = tab.dataset.format || 'all';
     applyFilters();
   }));
+  // Always-visible video shortcut: toggles between "video only" and "all".
+  on(els.videoQuickFilter, 'click', () => {
+    state.format = state.format === 'video' ? 'all' : 'video';
+    applyFilters();
+  });
   els.sourceTabs.forEach((tab) => on(tab, 'click', () => {
     state.source = tab.dataset.source || 'all';
     renderSourceTabs();
@@ -1771,6 +1802,167 @@ async function handleSmartCollectionListClick(event) {
   }
 }
 
+async function loadVideoSniffState() {
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'getVideoSniffState' });
+    state.videoSniffEnabled = Boolean(response?.enabled);
+  } catch { state.videoSniffEnabled = false; }
+  if (els.enableVideoSniff) els.enableVideoSniff.checked = state.videoSniffEnabled;
+  renderVideoSniffPanel();
+}
+
+async function toggleVideoSniffing() {
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'setVideoSniffing', enabled: !state.videoSniffEnabled });
+    state.videoSniffEnabled = Boolean(response?.enabled);
+  } catch { /* keep current state */ }
+  if (els.enableVideoSniff) els.enableVideoSniff.checked = state.videoSniffEnabled;
+  renderVideoSniffPanel();
+  showToast(t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'));
+}
+
+async function loadSniffedVideos() {
+  state.sniffLoading = true;
+  renderVideoSniffPanel();
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'getSniffedVideos', tabId: state.tabId });
+    state.sniffedVideos = Array.isArray(response?.videos) ? response.videos : [];
+  } catch { state.sniffedVideos = []; }
+  state.sniffLoading = false;
+  mergeSniffedVideosIntoResults();
+  renderVideoSniffPanel();
+}
+
+// 3.7.1：把网络嗅探到的视频作为一级资源合并进结果池，使其像图片一样出现在
+// 结果网格中、可用“视频”格式筛选、可勾选下载。按 URL 去重，避免与 L1 DOM
+// 扫描重复；带 videoSniffed 标记的记录会被跳过尺寸/MIME 探测（视频无法用
+// <img> 探测），下载时按真实 kind 分流到直链或流媒体链路。
+function mergeSniffedVideosIntoResults() {
+  if (!Array.isArray(state.images) || !Array.isArray(state.sniffedVideos) || !state.sniffedVideos.length) return;
+  const existing = new Set(state.images.map((image) => image.url));
+  const additions = [];
+  for (const video of state.sniffedVideos) {
+    if (!video?.url || existing.has(video.url)) continue;
+    existing.add(video.url);
+    const format = video.kind === 'manifest'
+      ? (/mpl|dash|\.mpd/i.test(video.format || '') ? 'mpd' : 'm3u8')
+      : (VIDEO_FORMATS.includes(String(video.format || '').toLowerCase()) ? String(video.format).toLowerCase() : 'video');
+    additions.push({
+      id: `sniff-${video.tabId || 0}-${video.url}`,
+      url: video.url,
+      displayUrl: video.url,
+      width: 0,
+      height: 0,
+      source: 'VIDEO',
+      alt: sniffPlatformLabel(video),
+      frameUrl: video.pageUrl || '',
+      pageUrl: video.pageUrl || '',
+      candidateUrls: [video.url],
+      originalCandidates: [video.url],
+      sourceElement: '',
+      iframe: false,
+      cacheState: 'unknown',
+      format,
+      mime: video.contentType || '',
+      original: true,
+      dimensionsResolved: true,
+      quality: 5600,
+      videoSniffed: true,
+      sniffKind: video.kind || 'unknown',
+      sniffPlatform: video.platform || '',
+      index: state.images.length + additions.length,
+      element: null
+    });
+  }
+  if (!additions.length) return;
+  state.images = [...state.images, ...additions];
+}
+
+async function clearSniffedVideos() {
+  try { await chrome.runtime.sendMessage({ type: 'clearSniffedVideos', tabId: state.tabId }); } catch { /* ignore */ }
+  state.sniffedVideos = [];
+  renderVideoSniffPanel();
+}
+
+function sniffPlatformLabel(video) {
+  const key = { weibo: 'sniffPlatformWeibo', instagram: 'sniffPlatformInstagram', twitter: 'sniffPlatformTwitter', facebook: 'sniffPlatformFacebook' }[video?.platform];
+  return key ? t(key) : t('sniffPlatformOther');
+}
+
+function sniffKindLabel(video) {
+  if (video?.kind === 'manifest') return t('sniffKindManifest');
+  if (video?.kind === 'direct') return t('sniffKindDirect');
+  return t('sniffKindUnknown');
+}
+
+function renderVideoSniffPanel() {
+  setText(els.videoSniffStatus, t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'));
+  setText(els.videoSniffToggle, t(state.videoSniffEnabled ? 'disableVideoSniff' : 'enableVideoSniff'));
+  const count = state.sniffedVideos.length;
+  if (els.videoSniffCount) {
+    els.videoSniffCount.hidden = !state.sniffLoading && count === 0;
+    els.videoSniffCount.textContent = state.sniffLoading ? t('sniffLoading') : t('sniffedVideoCount', { count });
+  }
+  if (els.sniffedVideoEmpty) els.sniffedVideoEmpty.hidden = state.sniffLoading || count > 0;
+  if (!els.sniffedVideoList) return;
+  els.sniffedVideoList.replaceChildren();
+  const fragment = document.createDocumentFragment();
+  for (const video of state.sniffedVideos.slice(0, 100)) {
+    const row = document.createElement('div');
+    row.className = 'sniffed-video-item';
+    const meta = document.createElement('div');
+    meta.className = 'sniffed-video-meta';
+    const badges = document.createElement('span');
+    badges.className = 'sniffed-video-badges';
+    const platform = document.createElement('span');
+    platform.className = 'sniff-badge sniff-badge-platform';
+    platform.textContent = sniffPlatformLabel(video);
+    const kind = document.createElement('span');
+    kind.className = 'sniff-badge sniff-badge-kind';
+    kind.textContent = sniffKindLabel(video);
+    badges.append(platform, kind);
+    const url = document.createElement('span');
+    url.className = 'sniffed-video-url';
+    url.textContent = video.url;
+    url.title = video.url;
+    meta.append(badges, url);
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'sniff-download-button';
+    download.textContent = t('sniffDownload');
+    download.setAttribute('aria-label', t('sniffDownload'));
+    download.addEventListener('click', () => downloadSniffedVideo(video));
+    row.append(meta, download);
+    fragment.append(row);
+  }
+  els.sniffedVideoList.append(fragment);
+}
+
+async function downloadSniffedVideo(video) {
+  const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: 'downloadStream',
+      media: {
+        url: video.url,
+        pageUrl: video.pageUrl,
+        platform: video.platform,
+        kind: video.kind,
+        format: video.format,
+        contentType: video.contentType || ''
+      },
+      saveAs: state.saveAs,
+      conflictAction: state.conflictAction,
+      language: state.language,
+      jobId
+    });
+    if (!response?.ok) throw new Error(response?.error || t('sniffDownloadFailed'));
+    showToast(t('sniffDownloadStarted'));
+  } catch (error) {
+    showToast(error?.message || t('sniffDownloadFailed'));
+  }
+}
+
 function switchView(view) {
   state.view = view;
   const isPage = view === 'page';
@@ -1976,7 +2168,7 @@ function createLibraryCard(record) {
   checkbox.addEventListener('change', () => { if (checkbox.checked) state.librarySelected.add(record.url); else state.librarySelected.delete(record.url); renderLibrary(); });
   const wrap = document.createElement('div'); wrap.className = 'thumbnail-wrap';
   markAnimatedThumbnail(wrap, record);
-  const thumbnail = document.createElement('img'); thumbnail.className = 'thumbnail'; thumbnail.alt = record.alt || t('webImage'); thumbnail.loading = 'lazy';
+  const thumbnail = createThumbnailElement(record);
   loadThumbnailWithFallback(record, thumbnail, wrap);
   thumbnail.addEventListener('click', (event) => { event.stopPropagation(); openPreview(record); });
   wrap.append(thumbnail);
@@ -2433,7 +2625,7 @@ function restoreScanFilters(filters = {}) {
     max: Math.max(.25, Math.min(5, Number(source.aspectRange?.max) || 5))
   };
   if (state.aspectRange.min > state.aspectRange.max) state.aspectRange.max = state.aspectRange.min;
-  state.format = ['all', 'jpeg', 'png', 'webp', 'avif', 'animated', 'other'].includes(source.format) ? source.format : 'all';
+  state.format = ['all', 'jpeg', 'png', 'webp', 'avif', 'animated', 'video', 'other'].includes(source.format) ? source.format : 'all';
   state.source = ['all', 'IMG', 'CSS', 'VIDEO', 'RULE', 'other'].includes(source.source) ? source.source : 'all';
   state.searchQuery = String(source.searchQuery || '');
   state.sort = ['page', 'width-desc', 'height-desc', 'area-desc', 'name-asc'].includes(source.sort) ? source.sort : 'page';
@@ -2698,29 +2890,20 @@ async function retryAllTasks() {
 }
 
 function previewCandidates(image, preferDisplay = false) {
-  const originals = Array.isArray(image?.originalCandidates) ? image.originalCandidates : [];
-  // 3.7.0：大图预览/原图地址优先走原图候选，缩略图仅作为最后回退。
-  // preferDisplay=true 仅用于卡片缩略图与其"使用网页地址"回退，保持原样。
-  const urls = preferDisplay
-    ? [image?.displayUrl, image?.url, image?.originalUrl, image?.sourceUrl]
-    : [image?.url, ...originals, image?.originalUrl, image?.displayUrl, image?.sourceUrl];
-  return [...new Set([...urls, ...(Array.isArray(image?.candidateUrls) ? image.candidateUrls : [])]
-    .map((url) => String(url || '').trim())
-    .filter(Boolean))];
+  return MediaCore.candidates(image, preferDisplay);
 }
 
 // 动图预览：GIF 由 <img> 原生播放；视频格式（Live Photo / 短视频）必须走 <video>。
 // 只依据记录自身的格式 / MIME / 候选地址判断，不依赖页面运行时状态。
-const VIDEO_FORMATS = ['mp4', 'm4v', 'mov', 'webm', 'ogv'];
-const VIDEO_URL_PATTERN = /\.(?:mp4|m4v|mov|webm|ogv)(?:$|[?#])/i;
-const LIVEPHOTO_URL_PATTERN = /[?&]livephoto=/i;
+const VIDEO_FORMATS = MediaCore.VIDEO_FORMATS;
+// 视频结果判定：嗅探注入的记录、视频 MIME、流媒体格式都算视频分类，
+// 让它们能被“视频”tab 单独筛出。区别于 isAnimatedVideoRecord：后者用于预览渲染。
+function isVideoResult(image) {
+  return MediaCore.isVideoRecord(image);
+}
+
 function isAnimatedVideoRecord(image) {
-  if (!image) return false;
-  const format = String(image.format || '').toLowerCase();
-  if (VIDEO_FORMATS.includes(format)) return true;
-  const mime = String(image.mime || '').toLowerCase();
-  if (mime.startsWith('video/')) return true;
-  return previewCandidates(image).some((url) => VIDEO_URL_PATTERN.test(url) || LIVEPHOTO_URL_PATTERN.test(url));
+  return MediaCore.isVideoRecord(image);
 }
 
 function previewMedia(image) {
@@ -2732,8 +2915,16 @@ function showPreviewUnavailable(container, image) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'thumbnail-retry';
-  button.textContent = t('previewUnavailable');
-  button.title = t('previewRetry');
+  // Videos cannot be shown through a static <img>; say so explicitly instead
+  // of the misleading generic "preview unavailable" copy.
+  if (isAnimatedVideoRecord(image)) {
+    button.textContent = `▶ ${t('formatVideo')}`;
+    button.classList.add('video-thumbnail-fallback');
+    button.title = t('videoThumbnailHint');
+  } else {
+    button.textContent = t('previewUnavailable');
+    button.title = t('previewRetry');
+  }
   button.addEventListener('click', (event) => { event.stopPropagation(); openPreview(image); });
   container.replaceChildren(button);
   container.style.color = '#9ba4ac';
@@ -2745,12 +2936,80 @@ function markAnimatedThumbnail(wrap, image) {
   if (wrap && isAnimatedVideoRecord(image)) wrap.dataset.animated = 'true';
 }
 
+// 视频卡片的缩略图必须用 <video>：静态 <img> 无法解码 mp4/webm，会一直显示
+// “预览不可用”。这里统一创建缩略图元素，避免两处卡片渲染重复分支。
+function createThumbnailElement(image) {
+  if (isAnimatedVideoRecord(image)) {
+    const video = document.createElement('video');
+    video.className = 'thumbnail thumbnail-video';
+    video.muted = true;
+    video.defaultMuted = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.preload = 'metadata';
+    video.disablePictureInPicture = true;
+    video.setAttribute('aria-label', image.alt || t('webImage'));
+    return video;
+  }
+  const thumbnail = document.createElement('img');
+  thumbnail.className = 'thumbnail';
+  thumbnail.alt = image.alt || t('webImage');
+  thumbnail.loading = 'lazy';
+  return thumbnail;
+}
+
+// 首帧定位：给地址追加媒体片段，让浏览器直接渲染开头一帧作为封面。
+function withFirstFrame(url) {
+  if (!url) return url;
+  return url.includes('#') ? url : `${url}#t=0.1`;
+}
+
+// 视频缩略图：只加载元数据并 seek 到首帧，成功后即为静态封面；
+// m3u8/mpd 清单与防盗链拦截无法直接解码，退回「▶ 视频」占位。
+async function loadVideoThumbnail(image, video, wrap) {
+  await preparePreviewRequest(image);
+  const candidates = previewCandidates(image, true)
+    // Page-scoped blob:/data: URLs cannot be decoded from the side panel, and
+    // manifests are playlists rather than media, so both are skipped.
+    .filter((url) => !/^(?:blob|data):/i.test(String(url || '')))
+    .filter((url) => !/\.(?:m3u8|mpd)(?:$|[?#])/i.test(String(url || '')));
+  let index = 0;
+  let settled = false;
+  const fallback = () => {
+    if (settled) return;
+    settled = true;
+    video.removeAttribute('src');
+    video.hidden = true;
+    showPreviewUnavailable(wrap, image);
+  };
+  const tryNext = () => {
+    if (settled) return;
+    if (index >= candidates.length) { fallback(); return; }
+    video.src = withFirstFrame(candidates[index++]);
+  };
+  video.addEventListener('loadeddata', () => {
+    if (settled) return;
+    // Need a picture, not sound: audio-only renditions report a 0x0 video box.
+    if (!video.videoWidth) { tryNext(); return; }
+    settled = true;
+    video.classList.add('thumbnail-video-ready');
+    // Some containers start on a black frame; nudge forward so the poster is visible.
+    try { if (!video.currentTime) video.currentTime = 0.1; } catch { /* live streams cannot seek */ }
+  });
+  video.addEventListener('error', tryNext);
+  tryNext();
+}
+
 async function preparePreviewRequest(image) {
   try { await chrome.runtime.sendMessage({ type: 'prepareImageRequest', image }); }
   catch { /* Direct URLs and cached images still work if the worker is unavailable. */ }
 }
 
 async function loadThumbnailWithFallback(image, thumbnail, wrap) {
+  if (thumbnail.tagName === 'VIDEO') {
+    await loadVideoThumbnail(image, thumbnail, wrap);
+    return;
+  }
   await preparePreviewRequest(image);
   const candidates = previewCandidates(image, true);
   let candidateIndex = 0;
@@ -2940,6 +3199,8 @@ async function loadPreviewWithFallback(image, options = {}) {
   media.onerror = handleFailure;
   media[readyEvent === 'loadeddata' ? 'onloadeddata' : 'onload'] = () => {
     if (token !== previewLoadToken) return;
+    // Audio-only renditions decode with a 0x0 video box: no picture to show.
+    if (isVideo && !media.videoWidth) { void handleFailure(); return; }
     clearPreviewTimeout();
     attemptToken += 1;
     media.hidden = false;
@@ -3124,7 +3385,11 @@ function pageSummaryForTabs(tabs) {
 
 async function scanOneTab(tab, scanId, quiet, pageIndex) {
   const results = await withTimeout(
-    () => chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll, language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '' }] }),
+    async () => {
+      const target = { tabId: tab.id, allFrames: true };
+      await chrome.scripting.executeScript({ target, files: ['media-core.js'] });
+      return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll, language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '' }] });
+    },
     quiet ? 30000 : 15000,
     t('scanTimeout')
   );
@@ -3369,7 +3634,7 @@ async function loadImageMetadata(scanId, options = {}) {
     try {
       const previousImages = await ImageCollectorDB.getScanImages(options.previousScan.id);
       previousImages.forEach((image) => {
-        if (reusableUrls.has(image.url)) reusableMetadata.set(image.url, image);
+        if (reusableUrls.has(image.url) && Number(image.size) > 0 && image.mime) reusableMetadata.set(image.url, image);
       });
     } catch {
       // A missing history record only means those URLs need fresh inspection.
@@ -3613,23 +3878,7 @@ async function collectPageImages(options = {}) {
   }
   if (!fast) await waitForPageToSettle();
 
-  const formatFromUrl = (url) => {
-    let parsed;
-    try { parsed = new URL(url); } catch { return 'other'; }
-    const queryHint = parsed.searchParams.get('format') || parsed.searchParams.get('fm') || '';
-    const pathHint = parsed.pathname.split('.').pop() || '';
-    const extension = (queryHint || pathHint).toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (extension === 'jpg' || extension === 'jpeg') return 'jpeg';
-    if (extension === 'png') return 'png';
-    if (extension === 'webp') return 'webp';
-    if (extension === 'avif') return 'avif';
-    if (extension === 'gif') return 'gif';
-    if (extension === 'svg') return 'svg';
-    // 3.7.0：动态图（Live Photo / 短视频）用视频格式标记，归入“其它”分类，
-    // 但下载时按真实 MIME 保存为 .mov/.mp4，保证动图不被保存成静态图片。
-    if (['mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(extension)) return extension;
-    return 'other';
-  };
+  const formatFromUrl = MediaCore.formatFromUrl;
 
   const normalizeUrl = (rawUrl) => {
     if (!rawUrl || rawUrl.startsWith('data:') || rawUrl.startsWith('javascript:')) return '';
@@ -3643,12 +3892,7 @@ async function collectPageImages(options = {}) {
   // Instagram 图片/Reels 落在带签名的 CDN 上，部分地址没有可识别的文件后缀，
   // 只能按主机名识别。仅匹配已知 CDN 域名，避免误收任意链接。
   const isInstagramCdnUrl = (rawUrl) => {
-    const url = normalizeUrl(rawUrl);
-    if (!url) return false;
-    try {
-      const host = new URL(url).hostname.toLowerCase();
-      return /(^|\.)cdninstagram\.com$/.test(host) || /^scontent-[^.]+\.[^.]+\.fbcdn\.net$/.test(host);
-    } catch { return false; }
+    return MediaCore.isInstagramCdnUrl(normalizeUrl(rawUrl));
   };
 
   // 3.7.0：部分 CDN 用查询参数控制图片尺寸，页面 <img> 指向缩略图变体，
@@ -3660,9 +3904,12 @@ async function collectPageImages(options = {}) {
     try {
       const parsed = new URL(url);
       const host = parsed.hostname.toLowerCase();
-      if (!/(^|\.)twimg\.com$/.test(host) && !/(^|\.)twimg\.cn$/.test(host)) return '';
+      if (!/^pbs\.twimg\.(com|cn)$/.test(host) || !parsed.pathname.startsWith('/media/')) return '';
+      const legacySize = /:(small|medium|large|thumb|orig|\d+x\d+)$/i.exec(parsed.pathname);
+      if (legacySize) parsed.pathname = parsed.pathname.slice(0, -legacySize[0].length);
       const name = parsed.searchParams.get('name');
-      if (!name || !['small', 'medium', 'large', 'thumb'].includes(name.toLowerCase())) return '';
+      if (name === 'orig' && !legacySize) return '';
+      if (name && !['small', 'medium', 'large', 'thumb'].includes(name.toLowerCase()) && !/^\d+x\d+$/.test(name)) return '';
       parsed.searchParams.set('name', 'orig');
       return parsed.href;
     } catch { return ''; }
@@ -3679,8 +3926,13 @@ async function collectPageImages(options = {}) {
     if (candidateLimit && found.length >= candidateLimit) { skippedCount += 1; return; }
     const url = normalizeUrl(rawUrl);
     if (!url) { skippedCount += 1; return; }
+    const upgradedImage = source !== 'VIDEO' && !options.videoMedia ? platformOriginalUrl(url) : '';
+    if (upgradedImage) {
+      options = { ...options, original: true, displayUrl: options.displayUrl || url,
+        originalCandidates: [upgradedImage, ...(options.originalCandidates || [])], sizeFromElement: true };
+    }
     const entry = {
-      url,
+      url: upgradedImage || url,
       displayUrl: options.displayUrl || url,
       width: Math.round(width || 0),
       height: Math.round(height || 0),
@@ -3694,6 +3946,12 @@ async function collectPageImages(options = {}) {
       iframe: window.self !== window.top,
       cacheState: 'unknown',
       format: formatFromUrl(url),
+      // 3.7.1：页面侧 performance 嗅探出的媒体记录。用于“视频”分类筛选、
+      // 跳过图片尺寸探测，以及把 m3u8/mpd 分流到分片下载链路。
+      videoMedia: Boolean(options.videoMedia),
+      videoSniffed: Boolean(options.videoSniffed),
+      sniffKind: options.sniffKind || '',
+      sniffPlatform: options.sniffPlatform || '',
       original: Boolean(options.original),
       // False when width/height came from the element box or an attribute rather
       // than the loaded image, so the popup can replace them with the real size.
@@ -3703,13 +3961,13 @@ async function collectPageImages(options = {}) {
       adapterIds: [...new Set(Array.isArray(options.adapterIds) ? options.adapterIds : [])],
       element: options.element || null
     };
-    const existing = seenUrls.get(url);
+    const existing = seenUrls.get(entry.url);
     if (existing) {
       existing.adapterIds = [...new Set([...(existing.adapterIds || []), ...(entry.adapterIds || [])])];
       if (entry.quality > existing.quality) Object.assign(existing, entry);
       return;
     }
-    seenUrls.set(url, entry);
+    seenUrls.set(entry.url, entry);
     found.push(entry);
   };
   const elementSummary = (element) => element ? `<${String(element.tagName || '').toLowerCase()}${element.id ? ` id="${String(element.id).slice(0,80)}"` : ''}${element.className && typeof element.className === 'string' ? ` class="${element.className.slice(0,120)}"` : ''}>` : '';
@@ -3841,7 +4099,7 @@ async function collectPageImages(options = {}) {
     const chosen = chooseImageSource(image);
     if (!chosen) continue;
     const displayUrl = normalizeUrl(image.currentSrc || image.src || image.getAttribute('data-src')) || chosen.url;
-    add(chosen.url, image.naturalWidth || image.width, image.naturalHeight || image.height, 'IMG', image.alt || '', { sizeFromElement: !image.naturalWidth,
+    add(chosen.url, image.naturalWidth || image.width, image.naturalHeight || image.height, 'IMG', image.alt || '', { sizeFromElement: !image.naturalWidth || chosen.url !== displayUrl,
       displayUrl,
       candidateUrls: imageCandidates(image), originalCandidates: chosen.originalCandidates, sourceElement: elementSummary(image),
       original: chosen.original || chosen.url !== displayUrl,
@@ -3885,6 +4143,86 @@ async function collectPageImages(options = {}) {
     const rect = element.getBoundingClientRect?.() || { width: 0, height: 0 };
     add(raw, element.naturalWidth || rect.width, element.naturalHeight || rect.height, 'VIDEO', animatedLabel, { quality: 5500, adapterIds: adapterIdsFor(element), sizeFromElement: true });
   }
+  // 3.7.1 核心修复：MSE 视频（Instagram Reels、X 视频、Facebook 视频）的
+  // <video>.src 是 blob:，真实媒体地址只出现在 Performance Resource Timing 中。
+  // 页面扫描若只读 DOM 会永远抓不到这些视频，这里把已发生的媒体请求纳入结果。
+  // The response cache survives delayed/virtualized DOM rendering and contains
+  // complete variants, whereas MSE timing records may contain only chunks.
+  if (/(^|\.)(x|twitter)\.com$/.test(pageHost) && !includeSelectors.length && !scanRules.excludeSelectors.length) {
+    for (const item of globalThis.__imageCollectorXMedia || []) {
+      if (expired()) break;
+      if (item.pageUrl && new URL(item.pageUrl).pathname !== new URL(location.href).pathname) continue;
+      const video = item.type === 'video';
+      add(item.url, item.width, item.height, video ? 'VIDEO' : 'IMG', video ? animatedLabel : '', {
+        quality: 11000, original: !video, sizeFromElement: !item.width || !item.height,
+        videoMedia: video, videoSniffed: video, sniffKind: video ? item.kind : '', sniffPlatform: video ? 'twitter' : ''
+      });
+    }
+  }
+  try {
+    const resourceEntries = (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function')
+      ? performance.getEntriesByType('resource') : [];
+    const mediaExt = /\.(?:mp4|m4v|mov|webm|mkv|ogv|m3u8|mpd|ism|ismc)(?:$|[?#])/i;
+    const manifestExt = /\.(?:m3u8|mpd|ism|ismc)(?:$|[?#])/i;
+    const videoHost = (host) => (
+      /(^|\.)cdninstagram\.com$/.test(host)
+      || /^scontent-[^.]+\.[^.]+\.fbcdn\.net$/.test(host)
+      || /^video-[a-z0-9-]+\.fbcdn\.net$/.test(host)
+      || /^(video|pbs)\.twimg\.com$/.test(host)
+      || /^video\.weibo\.com$/.test(host)
+      || /(^|\.)weibocdn\.com$/.test(host)
+    );
+    const videoPath = /\/v\/t(?:50|42|40|30|16|20)\/|\/media\/play|\/ext_tw_video\/|\/amplify_video\//i;
+    const perfLabel = options.language === 'en' ? 'Video (network)' : '视频（网络）';
+    // A single clip ships as an audio track plus one or more video renditions
+    // that share the same path and differ only in the query string. Keeping the
+    // audio track produces a card that plays silently over a black frame.
+    const isAudioTrackUrl = MediaCore.isAudioTrackUrl;
+    const resolutionScore = (value) => {
+      const match = /[?&]template=(\d+)x(\d+)/i.exec(value);
+      return match ? Number(match[1]) * Number(match[2]) : 0;
+    };
+    // DASH/HLS splits one video into many segment requests with distinct query
+    // strings. Group direct media by host + pathname so a single clip does not
+    // flood the grid with dozens of near-identical cards; for the same clip keep
+    // the highest-resolution renditions. Manifests stay unique.
+    const perfGroups = new Map();
+    for (const entry of resourceEntries) {
+      if (expired()) break;
+      const raw = String(entry?.name || '');
+      if (!raw || /^(?:blob:|data:)/i.test(raw)) continue;
+      const url = normalizeUrl(raw);
+      if (!url) continue;
+      if (isAudioTrackUrl(url)) continue;
+      let host = '';
+      let pathname = '';
+      try { const parsed = new URL(url); host = parsed.hostname.toLowerCase(); pathname = parsed.pathname; } catch { continue; }
+      if (/^video\.twimg\.(com|cn)$/.test(host) && (/\.(?:m4s|ts|aac)$/i.test(pathname) || /\/(?:init|segment|chunk)(?:[-_\d.]|\.mp4$)/i.test(pathname))) continue;
+      const isManifest = manifestExt.test(url);
+      const isVideo = mediaExt.test(url) || (videoHost(host) && videoPath.test(url));
+      if (!isVideo) continue;
+      const dedupeKey = isManifest ? url : `${host}${pathname.replace(/\/\d+(?=\.[a-z0-9]+$)/i, '/*')}`;
+      const score = resolutionScore(url);
+      const previous = perfGroups.get(dedupeKey);
+      if (previous && previous.score >= score) continue;
+      let platform = 'other';
+      if (/(^|\.)cdninstagram\.com$/.test(host) || /^scontent-/.test(host)) platform = 'instagram';
+      else if (/fbcdn\.net$/.test(host)) platform = 'facebook';
+      else if (/twimg\.com$/.test(host)) platform = 'twitter';
+      else if (/weibo/.test(host) || /sina/.test(host)) platform = 'weibo';
+      perfGroups.set(dedupeKey, { url, score, isManifest, platform });
+    }
+    for (const { url, isManifest, platform } of perfGroups.values()) {
+      add(url, 0, 0, 'PERF', perfLabel, {
+        quality: 5800,
+        sizeFromElement: false,
+        videoMedia: true,
+        videoSniffed: true,
+        sniffKind: isManifest ? 'manifest' : 'direct',
+        sniffPlatform: platform
+      });
+    }
+  } catch { /* ignore when the Performance API is unavailable */ }
   for (const object of document.querySelectorAll('object[data]')) {
     if (expired()) break;
     if (excluded(object) || (includeSelectors.length && !matchesAny(object, includeSelectors))) continue;
@@ -4016,6 +4354,7 @@ function syncPageFiltersToLibrary() {
 }
 
 function applyFilters() {
+  mergeSniffedVideosIntoResults();
   const dimensionMatched = state.images.filter((image) =>
     matchesSharedMetricFilters(image, { width: state.filterValues.width, height: state.filterValues.height, size: state.filterValues.size, aspectRange: state.aspectRange })
     && matchesAspectRatio(image, state.aspectRatio)
@@ -4026,7 +4365,7 @@ function applyFilters() {
     : state.dimensionFiltered.filter((image) => sourceCategory(image.source) === state.source);
   const formatFiltered = state.format === 'all'
     ? sourceFiltered
-    : sourceFiltered.filter((image) => formatCategory(image.format) === state.format);
+    : sourceFiltered.filter((image) => (state.format === 'video' ? isVideoResult(image) : formatCategory(image.format) === state.format));
   const query = state.searchQuery.toLowerCase();
   state.filtered = sortImages(formatFiltered.filter((image) => {
     if (!query) return true;
@@ -4147,9 +4486,9 @@ function sortImages(images) {
 }
 
 function renderFormatTabs() {
-  const counts = { all: state.dimensionFiltered.length, jpeg: 0, png: 0, webp: 0, avif: 0, animated: 0, other: 0 };
+  const counts = { all: state.dimensionFiltered.length, jpeg: 0, png: 0, webp: 0, avif: 0, animated: 0, video: 0, other: 0 };
   state.dimensionFiltered.forEach((image) => {
-    const category = formatCategory(image.format);
+    const category = isVideoResult(image) ? 'video' : formatCategory(image.format);
     counts[category] = (counts[category] || 0) + 1;
   });
   els.formatTabs.forEach((tab) => {
@@ -4160,6 +4499,12 @@ function renderFormatTabs() {
     tab.setAttribute('aria-pressed', state.format === format ? 'true' : 'false');
     tab.hidden = format !== 'all' && count === 0 && state.format !== format;
   });
+  if (els.videoQuickFilter) {
+    if (els.videoQuickCount) els.videoQuickCount.textContent = counts.video || 0;
+    els.videoQuickFilter.classList.toggle('active', state.format === 'video');
+    els.videoQuickFilter.setAttribute('aria-pressed', state.format === 'video' ? 'true' : 'false');
+    els.videoQuickFilter.hidden = (counts.video || 0) === 0 && state.format !== 'video';
+  }
 }
 
 function sourceCategory(source) {
@@ -4207,6 +4552,7 @@ function matchesAspectRange(image) {
 // 3.7.0：动态图（GIF / Live Photo / 短视频）归入独立的“动态图”分类，便于单独筛选。
 function formatCategory(format) {
   if (['jpeg', 'png', 'webp', 'avif'].includes(format)) return format;
+  if (format === 'video' || format === 'm3u8' || format === 'mpd') return 'video';
   if (['gif', 'mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(format)) return 'animated';
   return 'other';
 }
@@ -4567,7 +4913,7 @@ function createCard(image) {
   favorite.addEventListener('click', (event) => { event.stopPropagation(); toggleFavorite(image); });
   const wrap = document.createElement('div'); wrap.className = 'thumbnail-wrap';
   markAnimatedThumbnail(wrap, image);
-  const thumbnail = document.createElement('img'); thumbnail.className = 'thumbnail'; thumbnail.alt = image.alt || t('webImage'); thumbnail.loading = 'lazy';
+  const thumbnail = createThumbnailElement(image);
   loadThumbnailWithFallback(image, thumbnail, wrap);
   thumbnail.addEventListener('click', (event) => { event.stopPropagation(); openPreview(image); });
   wrap.append(thumbnail);
@@ -4593,6 +4939,19 @@ function formatLabel(format) { return format === 'other' ? t('other') : (format 
 
 async function downloadImages(images, asZip) {
   if (!images.length) return;
+  // 3.7.1：嗅探到的流媒体（m3u8/mpd）不能当普通文件下载，否则只会得到清单文本。
+  // 先按分片合并链路处理这些项，其余（含直链视频）继续走原有图片/文件下载流程。
+  const streamVideos = images.filter((image) => image.videoSniffed && image.sniffKind === 'manifest');
+  if (streamVideos.length) {
+    for (const image of streamVideos) {
+      void downloadSniffedVideo({
+        url: image.url, pageUrl: image.pageUrl, platform: image.sniffPlatform,
+        kind: image.sniffKind, format: image.format, contentType: image.mime
+      });
+    }
+    images = images.filter((image) => !streamVideos.includes(image));
+    if (!images.length) { showToast(t('sniffDownloadStarted')); return; }
+  }
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   state.downloadJobId = jobId;
   state.retryImages = [];
@@ -4764,10 +5123,30 @@ Object.assign(TRANSLATIONS.en, {
   sourceFilter: 'Source', sourceFilterHint: 'Filter by how each image was discovered', sourceRule: 'Rule', configMigration: 'Scan configuration portability', configMigrationNote: 'Export or import scan rules, site adapters, smart collections, and download preferences. Images, cache, local asset collections, and history are not included.', exportScanConfig: 'Export scan config', importScanConfig: 'Import scan config', scanConfigExported: 'Scan configuration exported', scanConfigImported: 'Scan configuration imported', scanConfigImportFailed: 'Import failed. Choose a valid scan configuration JSON file.'
 });
 Object.assign(TRANSLATIONS.zh, {
-  previousImage: '上一张', nextImage: '下一张', previewPosition: '{current} / {total}', copyFilteredUrls: '复制当前结果 URL', noUrlsToCopy: '没有可复制的图片地址', urlsCopied: '已复制 {count} 个图片地址'
+  previousImage: '上一张', nextImage: '下一张', previewPosition: '{current} / {total}', copyFilteredUrls: '复制当前结果 URL', noUrlsToCopy: '没有可复制的图片地址', urlsCopied: '已复制 {count} 个图片地址',
+  formatVideo: '视频', videoOnlyHint: '只看视频', videoThumbnailHint: '视频无法生成静态缩略图，点击可预览或下载',
+  videoSniff: '视频嗅探', videoSniffHint: '被动监听当前标签页发出的视频请求，不拦截或修改网络流量',
+  videoSniffEnabled: '嗅探已开启', videoSniffDisabled: '嗅探已关闭', enableVideoSniff: '开启嗅探', disableVideoSniff: '关闭嗅探',
+  sniffedVideos: '嗅探到的视频', sniffedVideoCount: '发现 {count} 个视频', noSniffedVideos: '还没有嗅探到视频',
+  noSniffedVideosHint: '开启嗅探后，播放页面上的视频或短视频，这里会列出检测到的媒体地址。',
+  sniffRefresh: '刷新', sniffClear: '清空', sniffPlatform: '平台', sniffKind: '类型', sniffDownload: '下载',
+  sniffPlatformOther: '其它网站', sniffPlatformWeibo: '微博', sniffPlatformInstagram: 'Instagram', sniffPlatformTwitter: 'X / Twitter', sniffPlatformFacebook: 'Facebook', sniffKindManifest: '流媒体', sniffKindDirect: '直链', sniffKindUnknown: '媒体',
+  sniffLoading: '正在读取嗅探结果…', sniffDownloadStarted: '视频下载已开始', sniffDownloadFailed: '视频下载失败',
+  videoSettings: '视频下载', videoSniffSetting: '启用视频嗅探', videoSniffSettingHint: '监听页面的视频请求并在“视频嗅探”面板中列出，支持微博、Instagram、X/Twitter 与 Facebook。',
+  videoScopeHint: 'DRM 加密视频无法下载；流媒体会下载并合并分片后保存。'
 });
 Object.assign(TRANSLATIONS.en, {
-  previousImage: 'Previous image', nextImage: 'Next image', previewPosition: '{current} / {total}', copyFilteredUrls: 'Copy result URLs', noUrlsToCopy: 'There are no image URLs to copy', urlsCopied: 'Copied {count} image URL(s)'
+  previousImage: 'Previous image', nextImage: 'Next image', previewPosition: '{current} / {total}', copyFilteredUrls: 'Copy result URLs', noUrlsToCopy: 'There are no image URLs to copy', urlsCopied: 'Copied {count} image URL(s)',
+  formatVideo: 'Video', videoOnlyHint: 'Show videos only', videoThumbnailHint: 'Videos have no static thumbnail; click to preview or download',
+  videoSniff: 'Video sniffing', videoSniffHint: 'Passively observe video requests from the current tab; no traffic is blocked or modified',
+  videoSniffEnabled: 'Sniffing on', videoSniffDisabled: 'Sniffing off', enableVideoSniff: 'Enable sniffing', disableVideoSniff: 'Disable sniffing',
+  sniffedVideos: 'Sniffed videos', sniffedVideoCount: '{count} video(s) found', noSniffedVideos: 'No videos sniffed yet',
+  noSniffedVideosHint: 'Once sniffing is on, play a video or short clip on the page and detected media addresses will appear here.',
+  sniffRefresh: 'Refresh', sniffClear: 'Clear', sniffPlatform: 'Platform', sniffKind: 'Type', sniffDownload: 'Download',
+  sniffPlatformOther: 'Other site', sniffPlatformWeibo: 'Weibo', sniffPlatformInstagram: 'Instagram', sniffPlatformTwitter: 'X / Twitter', sniffPlatformFacebook: 'Facebook', sniffKindManifest: 'Stream', sniffKindDirect: 'Direct', sniffKindUnknown: 'Media',
+  sniffLoading: 'Loading sniffed results…', sniffDownloadStarted: 'Video download started', sniffDownloadFailed: 'Video download failed',
+  videoSettings: 'Video download', videoSniffSetting: 'Enable video sniffing', videoSniffSettingHint: 'Observe page video requests and list them in the Video sniffing panel, covering Weibo, Instagram, X/Twitter and Facebook.',
+  videoScopeHint: 'DRM-protected videos cannot be downloaded; streams are downloaded and merged from their segments.'
 });
 Object.assign(TRANSLATIONS.zh, {
   pageFavoriteSelected: '收藏选中', pageTagSelected: '给选中加标签', pageArchiveSelected: '归档选中', selectPageImages: '请先选择当前页面图片', pageFavoriteDone: '已收藏 {count} 张图片', pageTagPrompt: '请输入要添加的标签', pageTagDone: '已为 {count} 张图片添加标签', pageArchivePrompt: '请输入要归档到的集合序号', pageArchiveDone: '已将 {count} 张图片归档', pageBatchFailed: '当前页面批量操作失败'
@@ -5052,7 +5431,7 @@ function applyLanguage() {
   updateSearchPlaceholder();
   const sortLabel = document.querySelector('.sort-control > span'); if (sortLabel) sortLabel.textContent = t('sort');
   const sortOptions = [t('pageOrder'), t('widthDesc'), t('heightDesc'), t('areaDesc'), t('nameAsc')]; [...(els.sortSelect?.options || [])].forEach((option, index) => { if (sortOptions[index]) option.textContent = sortOptions[index]; });
-  [...els.formatTabs].forEach((tab) => { const format = tab.dataset.format; const labels = { all: t('all'), jpeg: 'JPEG', png: 'PNG', webp: 'WEBP', avif: 'AVIF', animated: t('animated'), other: t('other') }; const count = tab.querySelector('[data-count]')?.textContent || '0'; tab.innerHTML = `${labels[format] || format} <strong data-count>${count}</strong>`; });
+  [...els.formatTabs].forEach((tab) => { const format = tab.dataset.format; if (format === 'video') return; const labels = { all: t('all'), jpeg: 'JPEG', png: 'PNG', webp: 'WEBP', avif: 'AVIF', animated: t('animated'), other: t('other') }; const count = tab.querySelector('[data-count]')?.textContent || '0'; tab.innerHTML = `${labels[format] || format} <strong data-count>${count}</strong>`; });
   if (els.loading?.lastChild) els.loading.lastChild.textContent = ` ${t('scanning')}`;
   renderSourceTabs();
   const saveText = document.querySelector('.save-option > span'); if (saveText) saveText.textContent = t('saveLocation');
@@ -5241,6 +5620,24 @@ function applyLanguage() {
   updateSliderUI('width'); updateSliderUI('height');
   els.widthValue?.setAttribute('title', `${t('widthMin')} / ${t('widthMax')}`);
   els.heightValue?.setAttribute('title', `${t('heightMin')} / ${t('heightMax')}`);
+  setText($('#formatVideoLabel'), t('formatVideo'));
+  setText(els.videoQuickLabel, t('formatVideo'));
+  els.videoQuickFilter?.setAttribute('title', t('videoOnlyHint'));
+  setText(els.videoSniffEyebrow, t('videoSniff').toUpperCase());
+  setText(els.videoSniffTitle, t('videoSniff'));
+  setText(els.videoSniffHint, t('videoSniffHint'));
+  setText(els.videoSniffRefresh, t('sniffRefresh'));
+  setText(els.videoSniffClear, t('sniffClear'));
+  setText(els.videoSettingsTitle, t('videoSettings'));
+  setText(els.videoScopeHint, t('videoScopeHint'));
+  setText(els.videoSniffSettingLabel, t('videoSniffSetting'));
+  setText(els.videoSniffSettingHint, t('videoSniffSettingHint'));
+  const sniffEmptyTitle = els.sniffedVideoEmpty?.querySelector('span');
+  const sniffEmptyHint = els.sniffedVideoEmpty?.querySelector('small');
+  if (sniffEmptyTitle) sniffEmptyTitle.textContent = t('noSniffedVideos');
+  if (sniffEmptyHint) sniffEmptyHint.textContent = t('noSniffedVideosHint');
+  if (els.videoSniffPanel) els.videoSniffPanel.setAttribute('aria-label', t('videoSniff'));
+  renderVideoSniffPanel();
 }
 
 // The narrow-panel status dot is coloured purely from this attribute, so every

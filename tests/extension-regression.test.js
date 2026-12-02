@@ -557,7 +557,8 @@ test('platform original-URL upgrade is wired for X/Twitter size variants', () =>
   // The upgrade must be injected as an original candidate, ahead of srcset/currentSrc.
   assert.match(popup, /push\(upgraded, 9850, true\)/);
   // Both the download-side and preview-side candidate builders keep originals first.
-  assert.match(worker, /image\?\.url, \.\.\.originals, image\?\.originalUrl/);
+  const image = { url: 'main', originalCandidates: ['original'], displayUrl: 'thumbnail' };
+  assert.deepEqual(require('../media-core.js').candidates(image), ['main', 'original', 'thumbnail']);
 });
 
 test('animated images (Live Photo / short video) are scanned and downloaded as media', () => {
@@ -568,7 +569,7 @@ test('animated images (Live Photo / short video) are scanned and downloaded as m
   assert.match(popup, /querySelectorAll\('source\[src\]'\)/);
   assert.match(popup, /data-livephoto/);
   // formatFromUrl tags video formats so they reach the results.
-  assert.match(popup, /\['mp4', 'm4v', 'mov', 'webm', 'ogv'\]\.includes\(extension\)\) return extension/);
+  assert.equal(require('../media-core.js').formatFromUrl('https://example.com/clip.mov'), 'mov');
   // Download side: media content types accepted (incl. octet-stream) and correct extensions mapped.
   assert.match(worker, /contentType\.startsWith\('video\/'\)/);
   assert.match(worker, /contentType === 'application\/octet-stream'/);
@@ -603,7 +604,7 @@ test('animated images play in the preview via a dedicated <video> element', () =
   assert.match(popup, /previewVideo: \$\('#previewVideo'\)/);
   // Detection helper and media selection route video records to the <video> node.
   assert.match(popup, /function isAnimatedVideoRecord\(image\)/);
-  assert.match(popup, /const VIDEO_FORMATS = \['mp4', 'm4v', 'mov', 'webm', 'ogv'\]/);
+  assert.equal(require('../media-core.js').isVideoRecord({ format: 'mp4' }), true);
   assert.match(popup, /function previewMedia\(image\)/);
   assert.match(popup, /isAnimatedVideoRecord\(image\) \? els\.previewVideo : els\.previewImage/);
   // The loader picks the ready event per media type and starts muted playback.

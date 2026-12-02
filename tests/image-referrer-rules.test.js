@@ -39,6 +39,7 @@ function createSandbox(options = {}) {
   };
 
   const context = {
+    MediaCore: require('../media-core.js'),
     // URL is a host global, not a JS intrinsic, so a fresh VM context has none.
     URL,
     chrome: {
@@ -76,7 +77,7 @@ test('the rule points at the source page origin and is scoped to the extension',
   assert.equal(rule.id, BASE_ID);
   assert.equal(refererOf(rule), 'https://example.com/');
   assert.deepEqual([...rule.condition.initiatorDomains], [EXT_ID]);
-  assert.deepEqual([...rule.condition.resourceTypes], ['image', 'xmlhttprequest']);
+  assert.deepEqual([...rule.condition.resourceTypes], ['image', 'xmlhttprequest', 'media']);
   assert.deepEqual([...rule.condition.requestMethods], ['get', 'head']);
   assert.equal(rule.condition.isUrlFilterCaseSensitive, true);
 });
@@ -271,7 +272,7 @@ test('a rejected rule update does not break later calls', async () => {
     getSessionRules: async () => [],
     updateSessionRules: async () => { throw new Error('permission denied'); },
   };
-  const context = { URL, chrome: { runtime: { id: EXT_ID }, declarativeNetRequest: dnrFailure } };
+  const context = { URL, MediaCore: require('../media-core.js'), chrome: { runtime: { id: EXT_ID }, declarativeNetRequest: dnrFailure } };
   vm.createContext(context);
   vm.runInContext(sourceBetween('const MAX_IMAGE_REFERRER_RULES', 'const WORKER_TRANSLATIONS'), context);
   vm.runInContext(sourceBetween('function imageCandidates', 'function imageReferrerRule'), context);
