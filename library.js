@@ -2,7 +2,7 @@
   'use strict';
 
   const DB_NAME = 'image-collector-library';
-  const DB_VERSION = 5;
+  const DB_VERSION = 7;
   const IMAGE_STORE = 'images';
   const CACHE_STORE = 'imageCache';
   const SCAN_STORE = 'scans';
@@ -34,6 +34,20 @@
   function getCacheWriteState() {
     return { ...cacheWriteState };
   }
+  let imageSnapshotPromise = null;
+  const imageAnalysis = global.LibraryAnalysis.createLibraryAnalysis();
+  const changes = typeof global.BroadcastChannel === 'function' ? new global.BroadcastChannel('image-collector-library') : null;
+  changes?.unref?.();
+  function invalidateImageSnapshot(broadcast = true) {
+    imageSnapshotPromise = null;
+    if (broadcast) changes?.postMessage({ type: 'images-changed' });
+  }
+  if (changes) changes.onmessage = (event) => {
+    if (event.data?.type !== 'images-changed') return;
+    invalidateImageSnapshot(false);
+    if (typeof global.dispatchEvent === 'function') global.dispatchEvent(new Event('collector-library-changed'));
+  };
+
   let databasePromise;
 
   function openDatabase() {
@@ -70,6 +84,9 @@
           store.createIndex('byCreatedAt', 'createdAt');
           store.createIndex('byStatus', 'status');
         }
+        const downloadStore = request.transaction.objectStore(DOWNLOAD_STORE);
+        if (!downloadStore.indexNames.contains('byBrowserDownloadIds')) downloadStore.createIndex('byBrowserDownloadIds', 'browserDownloadIds', { multiEntry: true });
+        if (!downloadStore.indexNames.contains('byCreatedAtAndId')) downloadStore.createIndex('byCreatedAtAndId', ['createdAt', 'id']);
         if (!db.objectStoreNames.contains(COLLECTION_STORE)) {
           const store = db.createObjectStore(COLLECTION_STORE, { keyPath: 'id' });
           store.createIndex('byUpdatedAt', 'updatedAt');
@@ -101,7 +118,10 @@
 
   function transactionDone(transaction) {
     return new Promise((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
+      transaction.oncomplete = () => {
+        if (transaction.mode === 'readwrite' && transaction.objectStoreNames.contains(IMAGE_STORE)) invalidateImageSnapshot();
+        resolve();
+      };
       transaction.onerror = () => reject(dataError('write', '本地数据写入失败', transaction.error));
       transaction.onabort = () => reject(dataError('abort', '本地数据事务已中止', transaction.error));
     });
@@ -385,13 +405,14 @@
   }
 
   async function listImages(options = {}) {
-    const db = await openDatabase();
-    const transaction = db.transaction(IMAGE_STORE, 'readonly');
-    const store = transaction.objectStore(IMAGE_STORE);
-    // `favorite` is a boolean, which IndexedDB cannot index, so favorites are
-    // filtered in memory below instead of through an index.
-    const source = store.getAll();
-    const records = await requestValue(source);
+    if (!imageSnapshotPromise) {
+      imageSnapshotPromise = openDatabase().then((db) => requestValue(db.transaction(IMAGE_STORE, 'readonly').objectStore(IMAGE_STORE).getAll()))
+        .then((records) => records.sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0)));
+      const pending = imageSnapshotPromise;
+      pending.catch(() => { if (imageSnapshotPromise === pending) imageSnapshotPromise = null; });
+    }
+    const records = await imageSnapshotPromise;
+    if (!options.favoriteOnly && !options.tag && !options.query && !options.limit) return records;
     const query = String(options.query || '').trim().toLowerCase();
     const tag = String(options.tag || '').trim().toLowerCase();
     const filtered = records.filter((record) => {
@@ -429,6 +450,43 @@
     return records.sort((left, right) => right.createdAt - left.createdAt).slice(0, limit);
   }
 
+  async function listDownloadsPage({ filter = 'all', limit = 50, before = null } = {}) {
+    const db = await openDatabase();
+    const store = db.transaction(DOWNLOAD_STORE, 'readonly').objectStore(DOWNLOAD_STORE);
+    const statuses = global.DownloadLifecycle.statusesForFilter(filter);
+    const pageSize = Math.max(1, Math.min(100, Math.floor(Number(limit) || 50)));
+    const totalPromise = statuses
+      ? Promise.all(statuses.map((status) => requestValue(store.index('byStatus').count(status)))).then((counts) => counts.reduce((sum, count) => sum + count, 0))
+      : requestValue(store.count());
+    const range = Array.isArray(before) && before.length === 2 && Number.isFinite(before[0]) && ['string', 'number'].includes(typeof before[1]) ? global.IDBKeyRange.upperBound(before, true) : null;
+    const itemsPromise = new Promise((resolve, reject) => {
+      const items = [];
+      const request = store.index('byCreatedAtAndId').openCursor(range, 'prev');
+      request.onerror = () => reject(dataError('read', '无法读取下载任务', request.error));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve({ items, hasMore: false, nextCursor: null }); return; }
+        const record = cursor.value;
+        if (!statuses || statuses.includes(record.status)) {
+          if (items.length === pageSize) { const last = items[items.length - 1]; resolve({ items, hasMore: true, nextCursor: [last.createdAt, last.id] }); return; }
+          items.push(record);
+        }
+        cursor.continue();
+      };
+    });
+    const [total, page] = await Promise.all([totalPromise, itemsPromise]);
+    return { ...page, total };
+  }
+
+  async function listAllDownloads(filter = 'all') {
+    const records = []; let before = null;
+    do {
+      const page = await listDownloadsPage({ filter, limit: 100, before });
+      records.push(...page.items); before = page.nextCursor;
+    } while (before);
+    return records;
+  }
+
   async function recoverInterruptedDownloads(activeJobIds = []) {
     const active = new Set((Array.isArray(activeJobIds) ? activeJobIds : []).filter(Boolean).map(String));
     const db = await openDatabase();
@@ -441,6 +499,16 @@
       if (!cursor) return;
       const record = cursor.value;
       const jobId = String(record.jobId || record.id || '');
+      if (record.browserDownloads?.length && ['running', 'queued', 'paused'].includes(record.status) && !active.has(jobId)) {
+        const submitted = new Set(record.browserDownloads.flatMap((item) => item.imageUrls || []));
+        const failures = new Map((record.failedItems || []).map((item) => [item.url, item]));
+        for (const url of record.urls || []) if (!submitted.has(url) && !failures.has(url)) failures.set(url, { url, candidateUrls: [url], code: 'service-worker-restarted', stage: 'download', error: 'Background task interrupted before submission.' });
+        const originals = new Map((record.images || []).map((image) => [image.url, image]));
+        const updated = { ...record, submissionComplete: true, failedItems: [...failures.values()].map((item) => ({ ...item, image: item.image || originals.get(item.url) })) };
+        cursor.update({ ...updated, ...global.DownloadLifecycle.summarize(updated), updatedAt: Date.now() });
+        recovered += 1;
+        cursor.continue(); return;
+      }
       if (['queued', 'running', 'paused'].includes(record.status) && (!jobId || !active.has(jobId))) {
         const urls = Array.isArray(record.urls) ? record.urls.filter(Boolean) : [];
         const existingFailures = Array.isArray(record.failedItems) ? record.failedItems : [];
@@ -451,7 +519,8 @@
           ...existingFailures,
           ...retryUrls.map((url) => ({
             url,
-            candidateUrls: [url],
+            candidateUrls: record.images?.find((image) => image.url === url)?.candidateUrls || [url],
+            image: record.images?.find((image) => image.url === url),
             code: 'service-worker-restarted',
             stage: 'download',
             error: 'Download task was interrupted because the background worker restarted.'
@@ -572,47 +641,12 @@
     return processed;
   }
 
-  function duplicateKey(record) {
-    return record?.contentHash ? `content:${record.contentHash}` : `url:${String(record?.url || '').split('#')[0]}`;
+  async function listDuplicateGroups(strategy = 'largest-dimension', records = null) {
+    return imageAnalysis.duplicates(records || await listImages(), strategy);
   }
 
-  async function listDuplicateGroups(strategy = 'largest-dimension') {
-    const records = await listImages();
-    const groups = new Map();
-    records.forEach((record) => {
-      const key = duplicateKey(record);
-      if (!key) return;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(record);
-    });
-    return [...groups.entries()].filter(([, items]) => items.length > 1).map(([key, items]) => {
-      const sorted = [...items].sort((left, right) => {
-        if (strategy === 'largest-file') return (right.size || 0) - (left.size || 0);
-        if (strategy === 'original') return Number(right.original) - Number(left.original) || (right.size || 0) - (left.size || 0);
-        return ((right.width || 0) * (right.height || 0)) - ((left.width || 0) * (left.height || 0)) || (right.size || 0) - (left.size || 0);
-      });
-      return { key, exact: key.startsWith('content:'), items: sorted, keeper: sorted[0]?.url || '' };
-    });
-  }
-
-  function hammingDistance(left, right) {
-    if (!left || !right || left.length !== right.length) return Number.MAX_SAFE_INTEGER;
-    let distance = 0;
-    for (let index = 0; index < left.length; index += 1) if (left[index] !== right[index]) distance += 1;
-    return distance;
-  }
-
-  async function listSimilarGroups(threshold = 8) {
-    const records = (await listImages()).filter((record) => record.perceptualHash);
-    const maxDistance = Math.max(0, Math.min(64, Number(threshold) || 8));
-    const groups = [];
-    const visited = new Set();
-    records.forEach((record) => {
-      if (visited.has(record.url)) return;
-      const items = records.filter((candidate) => hammingDistance(record.perceptualHash, candidate.perceptualHash) <= maxDistance);
-      if (items.length > 1) { items.forEach((item) => visited.add(item.url)); groups.push({ key: `similar:${record.perceptualHash}`, distance: maxDistance, items }); }
-    });
-    return groups;
+  async function listSimilarGroups(threshold = 8, records = null) {
+    return imageAnalysis.similar(records || await listImages(), threshold);
   }
 
   async function cleanupImages(mode, strategy = 'largest-dimension') {
@@ -647,6 +681,13 @@
       started: Number(record.started) || 0,
       completed: Number(record.completed) || 0,
       completedUrls: Array.isArray(record.completedUrls) ? record.completedUrls.slice(0, 1000) : [],
+      browserDownloads: Array.isArray(record.browserDownloads) ? record.browserDownloads : [],
+      browserDownloadIds: Array.isArray(record.browserDownloadIds) ? record.browserDownloadIds : [],
+      submissionComplete: Boolean(record.submissionComplete),
+      cancelled: Boolean(record.cancelled),
+      images: Array.isArray(record.images) ? record.images : [],
+      options: record.options || null,
+      language: record.language === 'en' ? 'en' : 'zh',
       failed: Number(record.failed) || 0,
       failedItems: Array.isArray(record.failedItems) ? record.failedItems.slice(0, 1000) : [],
       error: record.error || '',
@@ -674,6 +715,7 @@
     const store = transaction.objectStore(DOWNLOAD_STORE);
     const previous = await requestValue(store.get(id));
     if (!previous) return null;
+    if (typeof updates === 'function') updates = updates(previous);
     const item = {
       ...previous,
       ...updates,
@@ -686,6 +728,34 @@
     store.put(item);
     await transactionDone(transaction);
     return item;
+  }
+
+  async function getDownload(id) {
+    const db = await openDatabase();
+    return requestValue(db.transaction(DOWNLOAD_STORE, 'readonly').objectStore(DOWNLOAD_STORE).get(id));
+  }
+
+  async function attachBrowserDownload(jobId, entry) {
+    return updateDownload(jobId, (previous) => ({
+      browserDownloads: [...(previous.browserDownloads || []).filter((item) => item.id !== entry.id), entry],
+      browserDownloadIds: [...new Set([...(previous.browserDownloadIds || []), entry.id])]
+    }));
+  }
+
+  async function updateBrowserDownload(id, patch) {
+    const db = await openDatabase();
+    const record = await requestValue(db.transaction(DOWNLOAD_STORE, 'readonly').objectStore(DOWNLOAD_STORE).index('byBrowserDownloadIds').get(id));
+    if (!record) return null;
+    return updateDownload(record.id, (previous) => {
+      const browserDownloads = (previous.browserDownloads || []).map((item) => item.id === id ? (item.state === 'complete' && patch.error === 'DOWNLOAD_MISSING' ? item : { ...item, ...patch }) : item);
+      return { browserDownloads, ...global.DownloadLifecycle.summarize({ ...previous, browserDownloads }) };
+    });
+  }
+
+  async function listTrackedDownloads() {
+    const db = await openDatabase();
+    const records = await requestValue(db.transaction(DOWNLOAD_STORE, 'readonly').objectStore(DOWNLOAD_STORE).getAll());
+    return records.filter((record) => record.browserDownloads?.length && ['running', 'queued', 'paused', 'started'].includes(record.status));
   }
 
   function cleanCollectionIds(ids) {
@@ -882,6 +952,12 @@
     listScans,
     findLatestScanForPages,
     listDownloads,
+    listDownloadsPage,
+    listAllDownloads,
+    getDownload,
+    attachBrowserDownload,
+    updateBrowserDownload,
+    listTrackedDownloads,
     getScanImages,
     setFavorite,
     toggleFavorite,

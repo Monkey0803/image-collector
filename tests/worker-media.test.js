@@ -16,6 +16,7 @@ function section(from, to, source = worker) {
 
 test('sniff-panel download messages use the file pipeline for MP4 and stream assembly for HLS', async () => {
   const context = { MediaCore, VideoCore, createJobId: () => 'job',
+    respondQueuedJob: (promise, id, sendResponse) => promise.then(sendResponse),
     enqueueJob: async (id, images, run) => run(),
     runDownloadJob: async (kind, images) => ({ ok: true, pipeline: 'file', images }),
     VideoSniffer: { loadVideoSniffState: async () => {}, downloadStreamJob: async (media) => ({ ok: true, pipeline: 'stream', media }) }

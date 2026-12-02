@@ -32,7 +32,9 @@ test('select all is indeterminate only for a subset of filtered results', () => 
 test('task filters include paused/queued and partial failure, without dropping cancelled', () => {
   for (const status of ['queued', 'running', 'paused']) assert.ok(matchesTaskFilter(status, 'active'));
   for (const status of ['failed', 'partial']) assert.ok(matchesTaskFilter(status, 'failed'));
-  for (const status of ['completed', 'started']) assert.ok(matchesTaskFilter(status, 'completed'));
+  assert.ok(matchesTaskFilter('completed', 'completed'));
+  assert.ok(matchesTaskFilter('started', 'active'));
+  assert.equal(matchesTaskFilter('started', 'completed'), false);
   assert.ok(matchesTaskFilter('cancelled', 'all'));
   assert.equal(matchesTaskFilter('cancelled', 'completed'), false);
 });

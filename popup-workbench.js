@@ -78,8 +78,10 @@ function initWorkbench() {
   document.querySelector('#taskFilters').addEventListener('click', (event) => {
     const button = event.target.closest('[data-task-filter]');
     if (!button) return;
-    state.taskFilter = button.dataset.taskFilter; renderTasks();
+    changeTaskFilter(button.dataset.taskFilter);
   });
+  document.querySelector('#previousTaskPage').addEventListener('click', () => changeTaskPage(-1));
+  document.querySelector('#nextTaskPage').addEventListener('click', () => changeTaskPage(1));
   document.querySelector('#clearLibraryViewFilters').addEventListener('click', clearLibraryViewFilters);
   // Cards use the same compact selection/metadata design in both views.
   const batch = document.createElement('details'); batch.className = 'wb-tool-panel wb-batch-panel';
@@ -263,4 +265,27 @@ function appendHistoryDate(host, timestamp, previous) {
   const date = timestamp ? new Date(timestamp).toLocaleDateString(state.language === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }) : t('unknownTime');
   if (date !== previous) { const heading = document.createElement('h3'); heading.className = 'wb-history-date'; heading.textContent = date; host.append(heading); }
   return date;
+}
+
+// Keep unaffected card nodes attached, including decoded images, media and editor focus.
+function reconcileResourceGrid(grid, records, library = false) {
+  const existing = new Map([...grid.children].map((card) => [card.dataset.resourceUrl, card]));
+  const wanted = new Set(records.map((record) => record.url));
+  for (const [url, card] of existing) if (!wanted.has(url)) card.remove();
+  const collections = library ? state.collections.map((item) => [item.id, item.name]) : [];
+  records.forEach((record, index) => {
+    const favorite = library ? record.favorite : state.libraryRecords.get(record.url)?.favorite;
+    const signature = JSON.stringify([MediaCore.downloadDescriptor(record), record.id, record.tags, record.collectionIds, favorite, collections, state.language]);
+    let card = existing.get(record.url);
+    if (!card || card._collectorSignature !== signature) {
+      const next = library ? createLibraryCard(record) : createCard(record);
+      next._collectorSignature = signature;
+      if (card?.isConnected) card.replaceWith(next);
+      card = next;
+    }
+    if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
+    const selected = library ? state.librarySelected.has(record.url) : state.selected.has(record.id);
+    card.classList.toggle('selected', selected);
+    card.querySelector('input[type="checkbox"]').checked = selected;
+  });
 }

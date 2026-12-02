@@ -7,13 +7,29 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
+const { verifyReliability, waitForBrowser } = require('./browser-reliability-checks.cjs');
+const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
 
 (async () => {
-  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-qa-'));
+  const output = process.env.COLLECTOR_QA_OUTPUT ? path.resolve(process.env.COLLECTOR_QA_OUTPUT) : fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-qa-'));
+  fs.mkdirSync(output, { recursive: true });
   const profile = path.join(output, 'profile');
   const errors = [];
+  const pendingResponses = new Map();
+  const controls = { allowProtected: false, protectedReferers: [], finishSlow: (key) => { const finish = pendingResponses.get(key); assert.ok(finish, `pending response ${key}`); finish(); } };
   const server = http.createServer((req, res) => {
-    if (req.url === '/source.mp4') {
+    if (req.url.startsWith('/qa-slow.svg')) {
+      const key = new URL(req.url, 'http://localhost').searchParams.get('key');
+      const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>');
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Content-Length': bytes.length });
+      res.write(bytes.subarray(0, 30)); pendingResponses.set(key, () => res.end(bytes.subarray(30)));
+      res.once('close', () => pendingResponses.delete(key));
+    } else if (req.url === '/qa-protected') {
+      controls.protectedReferers.push(req.headers.referer || '');
+      const expected = `http://127.0.0.1:${server.address().port}/`;
+      if (!controls.allowProtected || req.headers.referer !== expected) { res.writeHead(403); res.end('Forbidden'); }
+      else { const bytes = fs.readFileSync(path.join(root, 'tests/fixtures/video/source.mp4')); res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': bytes.length }); res.end(bytes); }
+    } else if (req.url === '/source.mp4') {
       const bytes = fs.readFileSync(path.join(root, 'tests/fixtures/video/source.mp4'));
       res.setHeader('Content-Type', 'video/mp4'); res.setHeader('Content-Length', bytes.length); res.end(bytes);
     } else if (req.url.startsWith('/image-')) {
@@ -30,7 +46,7 @@ const root = path.resolve(__dirname, '..');
   let page;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      headless: true, executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
+      headless: true, channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
       args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`],
       viewport: { width: 400, height: 900 }, acceptDownloads: true,
       downloadsPath: path.join(output, 'downloads')
@@ -50,7 +66,9 @@ const root = path.resolve(__dirname, '..');
     console.log('PASS: real scanner populated 18 cards');
 
     // Test counts, selection outside filters, and actual worker download calls.
+    await page.evaluate(() => { window.qaFirstCard = document.querySelector('#imageGrid > article'); });
     await page.locator('#imageGrid .card-check').first().check();
+    assert.equal(await page.evaluate(() => qaFirstCard === document.querySelector('#imageGrid > article')), true, 'selection keeps existing resource nodes');
     assert.equal(await page.locator('#selectAll').evaluate((node) => node.indeterminate), true);
     const selectedUrl = await page.evaluate(() => selectedImages()[0].url);
     await page.locator('#searchInput').fill('no-match-at-all');
@@ -122,8 +140,10 @@ const root = path.resolve(__dirname, '..');
     await page.locator('#taskViewButton').click();
     await page.waitForFunction(() => state.taskRecords.length >= 2);
     await page.locator('[data-task-filter="failed"]').click();
+    await page.waitForFunction(() => state.taskTotal === 0);
     assert.equal(await page.locator('#taskList .task-item').count(), 0);
     await page.locator('[data-task-filter="completed"]').click();
+    await page.waitForFunction(() => state.taskTotal >= 2 && state.taskRecords.every((item) => item.status === 'completed'));
     assert.ok(await page.locator('#taskList .task-item').count() >= 2);
     await page.locator('#historyViewButton').click();
     await page.waitForSelector('.wb-history-date');
@@ -173,6 +193,59 @@ const root = path.resolve(__dirname, '..');
     await page.evaluate(() => { state.images = qaOriginalImages; clearAllFilters(); });
     await page.waitForFunction(() => state.filtered.length === 18);
     console.log('PASS: mixed image/video grid, video quick filter and real MP4 preview');
+
+    await verifyReliability({ page, context, root, output, fixtureBase: `http://127.0.0.1:${server.address().port}`, controls });
+
+    const pagination = await page.evaluate(async () => {
+      const priorFailures = (await ImageCollectorDB.listDownloadsPage({ filter: 'failed' })).total;
+      for (let index = 0; index < 73; index++) await ImageCollectorDB.saveDownload({ id: `history-${index}`, jobId: `history-${index}`, createdAt: 1000 + index, status: index < 3 ? 'failed' : 'completed', count: 1, failedItems: index < 3 ? [{ url: state.images[0].url, error: 'qa failure' }] : [] });
+      const first = await ImageCollectorDB.listDownloadsPage({ filter: 'all', limit: 50 });
+      const second = await ImageCollectorDB.listDownloadsPage({ filter: 'all', limit: 50, before: first.nextCursor });
+      const failed = await ImageCollectorDB.listDownloadsPage({ filter: 'failed', limit: 50 });
+      return { first: first.items.length, second: second.items.length, firstIds: first.items.map((item) => item.id), secondIds: second.items.map((item) => item.id), failed: failed.total, priorFailures, total: first.total };
+    });
+    assert.equal(pagination.first, 50);
+    assert.equal(pagination.first + pagination.second, pagination.total);
+    assert.equal(new Set([...pagination.firstIds, ...pagination.secondIds]).size, pagination.total);
+    assert.equal(pagination.failed, pagination.priorFailures + 3);
+    console.log('PASS: native IndexedDB task pagination includes old failures beyond 50 records');
+    await page.evaluate(() => { changeTaskFilter('all'); switchView('tasks'); });
+    await page.waitForFunction(() => state.taskRecords.length === 50 && state.taskNextCursor);
+    const firstTaskIds = await page.evaluate(() => state.taskRecords.map((record) => record.id));
+    await page.locator('#nextTaskPage').click();
+    await page.waitForFunction(() => state.taskPageHistory.length === 1 && state.taskRecords.length < 50);
+    const oldTaskIds = await page.evaluate(() => state.taskRecords.map((record) => record.id));
+    assert.ok(oldTaskIds.includes('history-0'));
+    await page.evaluate(async () => { await ImageCollectorDB.saveDownload({ id: 'qa-newest', status: 'completed', createdAt: Date.now() + 1000 }); await loadTasks(); });
+    assert.deepEqual(await page.evaluate(() => state.taskRecords.map((record) => record.id)), oldTaskIds);
+    await page.locator('#previousTaskPage').click();
+    await page.waitForFunction(() => !state.taskPageHistory.length && state.taskRecords.some((record) => record.id === 'qa-newest'));
+    assert.ok(firstTaskIds.length === 50);
+    await page.locator('[data-task-filter="failed"]').click();
+    await page.waitForFunction(() => state.taskRecords.some((record) => record.id === 'history-0') && state.taskFilter === 'failed');
+    await page.evaluate(() => {
+      window.qaReportId = null;
+      const original = chrome.downloads.download.bind(chrome.downloads);
+      chrome.downloads.download = async (request) => { const id = await original(request); if (request.filename.startsWith('image-collector-errors-')) window.qaReportId = id; return id; };
+    });
+    await page.locator('#exportFailureReport').click();
+    const report = await waitForBrowser(page, async () => {
+      if (!window.qaReportId) return false;
+      const item = (await chrome.downloads.search({ id: qaReportId }))[0];
+      return item?.state === 'complete' ? item : false;
+    });
+    const failureReport = JSON.parse(fs.readFileSync(report.filename, 'utf8'));
+    for (const id of ['history-0', 'history-1', 'history-2']) assert.ok(failureReport.failures.some((item) => item.taskId === id));
+    fs.copyFileSync(report.filename, path.join(output, 'verified-failure-report.json'));
+    const oldCalls = await page.evaluate(() => qaDownloadCalls.length);
+    await page.locator('#retryAllTasks').click();
+    await page.waitForFunction((count) => qaDownloadCalls.length >= count + 3, oldCalls);
+    const retryCalls = await page.evaluate((count) => qaDownloadCalls.slice(count), oldCalls);
+    assert.ok(retryCalls.filter((call) => call.images.some((image) => image.url.endsWith('/image-0.svg'))).length >= 3);
+    console.log('PASS: task paging UI, stable older page on insertion, full-history report and retry all');
+
+
+    await verifyLargeLibrary({ page, context, output, extensionId: id, fixtureBase: `http://127.0.0.1:${server.address().port}` });
 
     // Layout matrix across every view and supported mode.
     let layoutChecks = 0;
@@ -241,6 +314,7 @@ const root = path.resolve(__dirname, '..');
     throw error;
   } finally {
     if (context) await context.close();
+    server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(profile, { recursive: true, force: true });
   }

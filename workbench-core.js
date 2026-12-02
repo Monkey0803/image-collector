@@ -1,9 +1,9 @@
 /* Pure view helpers; shared by page/library UI and Node behavioral tests. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === 'object' && module.exports ? require('./download-lifecycle') : root.DownloadLifecycle);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.WorkbenchCore = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, () => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, (DownloadLifecycle) => {
   function resolveScope(all, filtered, selectedKeys, key) {
     const selected = all.filter((item) => selectedKeys.has(item[key]));
     const visibleKeys = new Set(filtered.map((item) => item[key]));
@@ -19,8 +19,8 @@
     return { checked: filtered.length > 0 && count === filtered.length, indeterminate: count > 0 && count < filtered.length };
   }
   function matchesTaskFilter(status, filter) {
-    const groups = { active: ['queued', 'running', 'paused'], failed: ['failed', 'partial'], completed: ['completed', 'started'] };
-    return !groups[filter] || groups[filter].includes(status);
+    const statuses = DownloadLifecycle.statusesForFilter(filter);
+    return !statuses || statuses.includes(status);
   }
   function normalizeGridSize(value) {
     return ['small', 'standard', 'large'].includes(value) ? value : 'standard';

@@ -51,3 +51,12 @@ test('audio-only renditions are excluded consistently from page and network vide
   }
   assert.equal(MediaCore.isAudioTrackUrl('https://video.twimg.com/123/vid/avc1/720x1280/clip.mp4'), false);
 });
+
+test('similarity threshold accepts zero and normalizes invalid or out-of-range input consistently', () => {
+  for (const value of [0, '0']) assert.equal(MediaCore.normalizeSimilarityThreshold(value), 0);
+  assert.equal(MediaCore.normalizeSimilarityThreshold(8), 8);
+  assert.equal(MediaCore.normalizeSimilarityThreshold(32), 32);
+  assert.equal(MediaCore.normalizeSimilarityThreshold(100), 32);
+  assert.equal(MediaCore.normalizeSimilarityThreshold(-5), 0);
+  for (const value of [undefined, null, '', 'bad', NaN, Infinity]) assert.equal(MediaCore.normalizeSimilarityThreshold(value), 8);
+});

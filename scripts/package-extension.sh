@@ -18,6 +18,8 @@ required_files=(
   workbench-core.js
   workbench.js
   library.js
+  library-analysis.js
+  download-lifecycle.js
   media-core.js
   dash-core.js
   mp4-mux.js

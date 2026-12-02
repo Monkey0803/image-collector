@@ -381,6 +381,7 @@
           <button type="button" data-task-filter="completed" aria-pressed="false" data-wb-label="taskCompleted">已完成</button>
         </div>
         <p class="task-summary" id="taskSummary">正在读取任务…</p>
+        <div class="wb-task-pagination"><button id="previousTaskPage" class="subtle-button" type="button" data-wb-label="previousPage" disabled>上一页</button><span id="taskPageSummary" role="status" aria-live="polite"></span><button id="nextTaskPage" class="subtle-button" type="button" data-wb-label="nextPage" disabled>下一页</button></div>
         <div id="taskList" class="history-list"></div>
         <div id="taskEmpty" class="empty-state" hidden>
           <div class="empty-icon">↓</div>
@@ -537,8 +538,10 @@
       </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </main>
-    <script src="library.js"></script>
+    <script src="download-lifecycle.js"></script>
     <script src="media-core.js"></script>
+    <script src="library-analysis.js"></script>
+    <script src="library.js"></script>
     <script src="workbench-core.js"></script>
     <script src="workbench.js"></script>
     <script src="popup.js"></script>

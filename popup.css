@@ -1014,3 +1014,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .download-progress { background: var(--wb-subtle); border-color: var(--wb-border); }
 .progress-heading { color: var(--wb-text); }
 .progress-detail, .progress-metrics { color: var(--wb-muted); }
+
+.wb-task-pagination { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 10px 0; color: var(--wb-muted); font-size: calc(11px * var(--browser-text-scale, 1)); }
+.wb-task-pagination button { flex: 0 0 auto; }

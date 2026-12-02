@@ -35,6 +35,11 @@ const state = {
   downloadSubmitting: 0,
   hasSubmittedDownload: false,
   taskFilter: 'all',
+  taskPageCursor: null,
+  taskPageHistory: [],
+  taskNextCursor: null,
+  taskTotal: 0,
+  taskLoadToken: 0,
   libraryScope: 'favorites',
   librarySearch: '',
   libraryRecords: new Map(),
@@ -56,6 +61,7 @@ const state = {
   downloadJobId: null,
   retryImages: [],
   retryAsZip: false,
+  retryOptions: null,
   cancelled: false,
   language: 'zh',
   filterPresets: [],
@@ -604,7 +610,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }, 500);
   }
   if (message?.type === 'downloadProgress' && message.jobId === state.downloadJobId) updateDownloadProgress(message);
-  if (message?.type === 'downloadProgress' && state.view === 'tasks') scheduleTaskRefresh();
+  if (['downloadProgress', 'downloadTaskChanged'].includes(message?.type) && state.view === 'tasks') scheduleTaskRefresh();
+  if (message?.type === 'downloadTaskChanged' && message.jobId === state.downloadJobId) void refreshCurrentDownloadTask();
   // A background action with no visible surface failed; say so instead of staying silent.
   if (message?.type === 'diagnostic') showToast(t('actionDidNotComplete'));
   if (message?.type === 'shortcut') {
@@ -655,6 +662,7 @@ async function init() {
   bindEvents();
   applyLanguage();
   window.addEventListener('resize', () => { updateSearchPlaceholder(); });
+  window.addEventListener('collector-library-changed', () => scheduleLibraryRefresh());
   syncBrowserTextScale().catch(() => {});
 
   const defaults = { gridSize: 'standard', filters: {}, saveAs: false, searchQuery: '', sort: 'page', originalOnly: false, aspectRatio: 'all', zipLayout: 'flat', conflictAction: 'uniquify', filenameTemplate: '{name}', dateFolder: false, language: null, filterPresets: [], selectionPresets: [], scanLimit: 500, autoScroll: false, tabScope: 'current', selectedTabIds: [], themeMode: 'auto', compactMode: false, scanRules: normalizeScanRules(), siteAdapters: [], smartCollectionsVersion: SMART_COLLECTIONS_VERSION, smartCollections: [], syncSettings: false };
@@ -819,7 +827,7 @@ function bindEvents() {
   });
   on(els.libraryDuplicateScope, 'change', () => { state.libraryDuplicateScope = els.libraryDuplicateScope.value; refreshLibraryData(); });
   on(els.duplicateStrategy, 'change', () => { state.duplicateStrategy = els.duplicateStrategy.value; refreshLibraryData(); });
-  on(els.similarThreshold, 'input', () => { state.similarThreshold = Number(els.similarThreshold.value) || 8; refreshLibraryData(); });
+  on(els.similarThreshold, 'input', () => { state.similarThreshold = MediaCore.normalizeSimilarityThreshold(els.similarThreshold.value); refreshLibraryData(); });
   on(els.cleanupInvalid, 'click', () => cleanupLibraryMode('invalid'));
   on(els.cleanupUnfavorited, 'click', () => cleanupLibraryMode('unfavorited'));
   on(els.cleanupDuplicates, 'click', () => cleanupLibraryMode('duplicates'));
@@ -1082,7 +1090,7 @@ function bindEvents() {
     await chrome.storage.local.set({ saveAs: state.saveAs });
   });
   on(els.retryButton, 'click', () => {
-    if (state.retryImages.length) downloadImages([...state.retryImages], state.retryAsZip);
+    if (state.retryImages.length) downloadImages([...state.retryImages], state.retryAsZip, state.retryOptions);
   });
   on(els.cancelButton, 'click', async () => {
     if (!state.downloadJobId) return;
@@ -1163,11 +1171,10 @@ async function refreshLibraryData() {
     state.libraryRecords = new Map(records.map((record) => [record.url, record]));
     const commonLibraryFilters = libraryFilterCriteria();
     try {
-      [state.duplicateGroups, state.similarGroups] = await Promise.all([
-        ImageCollectorDB.listDuplicateGroups(state.duplicateStrategy),
-        ImageCollectorDB.listSimilarGroups(state.similarThreshold)
-      ]);
+      state.duplicateGroups = state.libraryDuplicateScope === 'duplicates' ? await ImageCollectorDB.listDuplicateGroups(state.duplicateStrategy, records) : [];
+      state.similarGroups = state.libraryDuplicateScope === 'similar' ? await ImageCollectorDB.listSimilarGroups(state.similarThreshold, records) : [];
     } catch { state.duplicateGroups = []; state.similarGroups = []; }
+    if (refreshToken !== state.libraryRefreshToken) return;
     const duplicateUrls = new Set(state.duplicateGroups.flatMap((group) => group.items.map((item) => item.url)));
     const similarUrls = new Set(state.similarGroups.flatMap((group) => group.items.map((item) => item.url)));
     state.libraryResults = records.filter((record) => {
@@ -1921,22 +1928,16 @@ function renderVideoSniffPanel() {
   els.sniffedVideoList.append(fragment);
 }
 
-async function downloadSniffedVideo(video) {
+async function downloadSniffedVideo(video, overrides = null) {
+  const settings = MediaCore.downloadOptions(overrides || { saveAs: state.saveAs, conflictAction: state.conflictAction, language: state.language });
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  state.downloadJobId = jobId;
+  state.hasSubmittedDownload = true;
   try {
     const response = await chrome.runtime.sendMessage({
       type: 'downloadStream',
-      media: {
-        url: video.url,
-        pageUrl: video.pageUrl,
-        platform: video.platform,
-        kind: video.kind,
-        format: video.format,
-        contentType: video.contentType || ''
-      },
-      saveAs: state.saveAs,
-      conflictAction: state.conflictAction,
-      language: state.language,
+      media: { ...MediaCore.downloadDescriptor(video), contentType: video.contentType || video.mime || '' },
+      ...settings,
       jobId
     });
     if (!response?.ok) throw new Error(response?.error || t('sniffDownloadFailed'));
@@ -2212,7 +2213,6 @@ function createLibraryCard(record) {
 function renderLibrary() {
   if (!els.libraryGrid) return;
   const savedFocus = rememberResourceFocus(els.libraryGrid);
-  els.libraryGrid.replaceChildren();
   const results = state.libraryResults;
   els.librarySummary.textContent = state.language === 'en'
     ? `${results.length} ${t('images')}${state.libraryScope === 'favorites' ? ` · ${t('favorites')}` : ''}`
@@ -2229,9 +2229,7 @@ function renderLibrary() {
   els.bulkDelete.disabled = selectedCount === 0 || state.libraryBatchBusy;
   els.libraryEmpty.hidden = results.length !== 0;
   const visibleResults = results.slice(0, state.libraryRenderLimit);
-  const fragment = document.createDocumentFragment();
-  visibleResults.forEach((record) => fragment.append(createLibraryCard(record)));
-  els.libraryGrid.append(fragment);
+  reconcileResourceGrid(els.libraryGrid, visibleResults, true);
   if (els.loadMoreLibrary) {
     els.loadMoreLibrary.hidden = visibleResults.length >= results.length;
     els.loadMoreLibrary.textContent = t('loadMore', { count: Math.min(120, results.length - visibleResults.length) });
@@ -2733,14 +2731,39 @@ async function handleScanHistoryAction(event) {
 }
 
 async function loadTasks() {
+  const token = ++state.taskLoadToken;
+  const cursor = state.taskPageCursor;
+  const filter = state.taskFilter;
   try {
     await recoverTaskState();
-    state.taskRecords = await ImageCollectorDB.listDownloads(50);
+    const page = await ImageCollectorDB.listDownloadsPage({ filter, limit: 50, before: cursor });
+    if (token !== state.taskLoadToken) return;
+    state.taskRecords = page.items; state.taskTotal = page.total; state.taskNextCursor = page.nextCursor;
+    if (!page.items.length && cursor) { state.taskPageCursor = null; state.taskPageHistory = []; return loadTasks(); }
     renderTasks();
   } catch {
-    state.taskRecords = [];
-    renderTasks();
+    if (token !== state.taskLoadToken) return;
+    state.taskRecords = []; state.taskTotal = 0; state.taskNextCursor = null;
+    renderTasks(); showToast(t('storageUnavailable'));
   }
+}
+
+function changeTaskPage(direction) {
+  if (direction > 0) {
+    if (!state.taskNextCursor) return;
+    state.taskPageHistory.push(state.taskPageCursor);
+    state.taskPageCursor = state.taskNextCursor;
+  } else {
+    if (!state.taskPageHistory.length) return;
+    state.taskPageCursor = state.taskPageHistory.pop();
+  }
+  els.taskView.scrollTop = 0;
+  loadTasks();
+}
+
+function changeTaskFilter(filter) {
+  state.taskFilter = filter; state.taskPageCursor = null; state.taskNextCursor = null; state.taskPageHistory = [];
+  loadTasks();
 }
 
 function recoverTaskState() {
@@ -2750,11 +2773,21 @@ function recoverTaskState() {
     1500,
     t('timeoutTaskRecovery')
   );
-  state.taskRecoveryPromise = attempt.catch(() => {
+  state.taskRecoveryPromise = attempt.catch(() => null).finally(() => {
     state.taskRecoveryPromise = null;
-    return null;
   });
   return state.taskRecoveryPromise;
+}
+
+async function refreshCurrentDownloadTask() {
+  const jobId = state.downloadJobId;
+  const record = await ImageCollectorDB.getDownload(jobId).catch(() => null);
+  if (!record || state.downloadJobId !== jobId) return;
+  state.retryImages = MediaCore.retryDescriptors(record);
+  state.retryAsZip = record.kind === 'zip';
+  state.retryOptions = record.options || null;
+  updateRetryUI();
+  updateDownloadProgress({ phase: record.phase, completed: record.completed, total: record.count, failed: record.failed, percent: record.percent, detail: record.error || `${taskStatusLabel(record.status)} · ${record.completed || 0}/${record.count || 0}` });
 }
 
 function scheduleTaskRefresh() {
@@ -2769,9 +2802,12 @@ function renderTasks() {
   if (!els.taskList) return;
   void updateViewTabsAvailability();
   els.taskList.replaceChildren();
-  const records = state.taskRecords.filter((record) => WorkbenchCore.matchesTaskFilter(record.status, state.taskFilter));
-  const active = state.taskRecords.filter((record) => ['queued', 'running', 'paused'].includes(record.status)).length;
-  els.taskSummary.textContent = `${records.length} ${t('taskCount')}${active ? ` · ${active} ${t('activeTasks')}` : ''}`;
+  const records = state.taskRecords;
+  els.taskSummary.textContent = `${state.taskTotal} ${t('taskCount')}`;
+  const page = state.taskPageHistory.length + 1;
+  document.querySelector('#taskPageSummary').textContent = t('taskPageSummary', { page, count: records.length, total: state.taskTotal });
+  document.querySelector('#previousTaskPage').disabled = state.taskPageHistory.length === 0;
+  document.querySelector('#nextTaskPage').disabled = !state.taskNextCursor;
   els.taskEmpty.hidden = records.length !== 0;
   if (state.taskRecords.length && !records.length) {
     els.taskEmpty.querySelector('strong').textContent = WorkbenchUI.label(state.language, 'emptyTasks');
@@ -2827,13 +2863,12 @@ function renderTasks() {
 }
 
 function taskStatusLabel(status) {
-  const labels = { queued: t('queued'), running: t('running'), paused: t('paused'), completed: t('completed'), started: t('completed'), partial: t('partial'), failed: t('failed'), cancelled: t('cancelled') };
+  const labels = { queued: t('queued'), running: t('running'), paused: t('paused'), completed: t('completed'), started: t('submitted'), partial: t('partial'), failed: t('failed'), cancelled: t('cancelled') };
   return labels[status] || status;
 }
 
 function failedItemsFor(record) {
-  const stored = Array.isArray(record?.failedItems) ? record.failedItems.filter((item) => item?.url) : [];
-  return stored;
+  return MediaCore.failureItems(record);
 }
 
 function failureMessageForUi(failure, record) {
@@ -2853,10 +2888,7 @@ function failureReportItemsFor(record) {
 async function retryTask(record) {
   const failed = failedItemsFor(record);
   if (!failed.length) { showToast(t('noFailedTasks')); return; }
-  await downloadImages(failed.map((item) => {
-    const candidates = Array.isArray(item.candidateUrls) ? item.candidateUrls.filter(Boolean) : [];
-    return { url: item.url || candidates[0] || '', originalUrl: candidates[1] || '', displayUrl: candidates[2] || '', sourceUrl: candidates[3] || '' };
-  }), record.kind === 'zip');
+  await downloadImages(MediaCore.retryDescriptors(record), record.kind === 'zip', record.options);
 }
 
 async function copyFailureUrls(record) {
@@ -2868,8 +2900,10 @@ async function copyFailureUrls(record) {
   } catch { showToast(t('copyFailed')); }
 }
 
-function exportFailureReport() {
-  const failures = state.taskRecords.flatMap((record) => failureReportItemsFor(record).map((failure) => ({
+async function exportFailureReport() {
+  const records = await ImageCollectorDB.listAllDownloads('failed').catch(() => null);
+  if (!records) { showToast(t('storageUnavailable')); return; }
+  const failures = records.flatMap((record) => failureReportItemsFor(record).map((failure) => ({
     taskId: record.jobId || record.id || '', kind: record.kind || 'images', status: record.status || '',
     createdAt: record.createdAt || record.completedAt || 0, url: failure.url || '', stage: failure.stage || '',
     code: failure.code || record.errorCode || 'unknown', error: failure.error || record.error || ''
@@ -2887,7 +2921,9 @@ async function sendTaskAction(record, type) {
 }
 
 async function retryAllTasks() {
-  const failed = state.taskRecords.filter((record) => failedItemsFor(record).length);
+  const records = await ImageCollectorDB.listAllDownloads('failed').catch(() => null);
+  if (!records) { showToast(t('storageUnavailable')); return; }
+  const failed = records.filter((record) => failedItemsFor(record).length);
   if (!failed.length) { showToast(t('noFailedTasks')); return; }
   for (const record of failed) await retryTask(record);
   await loadTasks();
@@ -4861,15 +4897,12 @@ function render() {
   const savedFocus = rememberResourceFocus(els.grid);
   updateMetadataNotice();
   updateScopeIndicator();
-  els.grid.replaceChildren();
   els.resultCount.textContent = t('itemCount', { count: state.filtered.length });
   els.empty.hidden = state.filtered.length !== 0 || !els.loading.hidden;
   if (!els.empty.hidden) updateEmptyState();
   els.selectAll.checked = state.filtered.length > 0 && state.filtered.every((image) => state.selected.has(image.id));
   const visibleImages = state.filtered.slice(0, state.pageRenderLimit);
-  const fragment = document.createDocumentFragment();
-  for (const image of visibleImages) fragment.append(createCard(image));
-  els.grid.append(fragment);
+  reconcileResourceGrid(els.grid, visibleImages);
   if (els.loadMoreImages) {
     els.loadMoreImages.hidden = visibleImages.length >= state.filtered.length;
     els.loadMoreImages.textContent = t('loadMore', { count: Math.min(120, state.filtered.length - visibleImages.length) });
@@ -4949,17 +4982,15 @@ function selectedImages() { return state.images.filter((image) => state.selected
 function selectedLibraryImages() { return [...state.librarySelected].map((url) => state.libraryRecords.get(url)).filter(Boolean); }
 function formatLabel(format) { return format === 'other' ? t('other') : (format || 'other').toUpperCase(); }
 
-async function downloadImages(images, asZip) {
+async function downloadImages(images, asZip, overrides = null) {
+  const settings = MediaCore.downloadOptions(overrides || { saveAs: state.saveAs, zipLayout: state.zipLayout, conflictAction: state.conflictAction, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language });
   if (!images.length) return;
   // 3.7.1：嗅探到的流媒体（m3u8/mpd）不能当普通文件下载，否则只会得到清单文本。
   // 先按分片合并链路处理这些项，其余（含直链视频）继续走原有图片/文件下载流程。
   const streamVideos = images.filter((image) => image.videoSniffed && image.sniffKind === 'manifest');
   if (streamVideos.length) {
     for (const image of streamVideos) {
-      void downloadSniffedVideo({
-        url: image.url, pageUrl: image.pageUrl, platform: image.sniffPlatform,
-        kind: image.sniffKind, format: image.format, contentType: image.mime
-      });
+      await downloadSniffedVideo({ ...image, platform: image.sniffPlatform || image.platform, kind: image.sniffKind }, settings);
     }
     images = images.filter((image) => !streamVideos.includes(image));
     if (!images.length) { showToast(t('sniffDownloadStarted')); return; }
@@ -4968,6 +4999,7 @@ async function downloadImages(images, asZip) {
   state.downloadJobId = jobId;
   state.retryImages = [];
   state.retryAsZip = asZip;
+  state.retryOptions = settings;
   state.cancelled = false;
   state.downloadMetrics = { startedAt: Date.now(), total: images.length };
   const knownBytes = images.reduce((sum, image) => sum + (Number(image.size) || 0), 0);
@@ -4981,9 +5013,12 @@ async function downloadImages(images, asZip) {
   updateDownloadProgress({ phase: 'starting', completed: 0, total: images.length, failed: 0, percent: 0, detail: t('prepareWithEstimate', { action: asZip ? t('prepareZip') : t('prepareImages'), count: images.length, size: knownBytes ? formatBytes(knownBytes) : t('unknownSize'), unknown: unknownCount }) });
   try {
     const response = await chrome.runtime.sendMessage({
-      type: asZip ? 'downloadZip' : 'downloadImages', images, saveAs: state.saveAs,
-      zipLayout: state.zipLayout, conflictAction: state.conflictAction, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language, jobId
+      type: asZip ? 'downloadZip' : 'downloadImages', images, ...settings, jobId
     });
+    if (response?.queued) {
+      if (response.persisted === false) showToast(t('storageUnavailable'));
+      return;
+    }
     const failed = Array.isArray(response?.failed) ? response.failed : [];
     const byUrl = new Map(images.map((image) => [image.url, image]));
     state.retryImages = failed.map((item) => byUrl.get(item.url)).filter(Boolean);
@@ -5323,6 +5358,9 @@ Object.assign(TRANSLATIONS.en, {
   ariaPreviewCollection: 'Change collection',
   previewCopyAll: 'Copy all addresses', previewOpenSource: 'Open source page', previewDownload: 'Download image', previewEditTags: 'Edit tags', ariaMinAspect: 'Minimum aspect ratio', ariaMaxAspect: 'Maximum aspect ratio', ariaSourceFilter: 'Filter by discovery source', ariaZipLayout: 'ZIP folder grouping', ariaConflictAction: 'File conflict handling', ariaSmartCollectionFilter: 'Smart collection filter', ariaLibrarySearch: 'Search the library', ariaSmartCollectionManager: 'Smart collection management', ariaLibraryFormat: 'Filter by format', ariaLibraryMinWidth: 'Library minimum width', ariaLibraryMaxWidth: 'Library maximum width', ariaLibraryMinHeight: 'Library minimum height', ariaLibraryMaxHeight: 'Library maximum height', ariaLibraryMinSize: 'Library minimum file size in KB', ariaLibraryMaxSize: 'Library maximum file size in KB', ariaLibrarySort: 'Library sort', ariaSizeDistribution: 'File size distribution', ariaLibraryMinAspect: 'Library minimum aspect ratio', ariaLibraryMaxAspect: 'Library maximum aspect ratio', ariaAspectDistribution: 'Aspect ratio distribution', ariaHistory: 'Scan and download history', ariaSettings: 'Extension settings', ariaScanRules: 'Scan rules', ariaSiteAdapters: 'Site adapter rules', ariaSyncSettings: 'Settings sync', ariaImageDetails: 'Image details', similarThresholdLabel: 'Similarity threshold', cleanupInvalidAction: 'Clear invalid', cleanupUnfavoritedAction: 'Clear non-favorited', cleanupDuplicatesAction: 'Clear duplicates', dataOperationFailed: 'Local data operation failed; see the extension console for details', cacheWriteFailedQuota: 'The local cache is full, so image copies could not be saved', cacheWriteFailedTooLarge: 'The image exceeds the per-item cache limit and was not saved', cacheWriteFailedGeneric: 'Cache writes failed {count} time(s)'
 });
+
+Object.assign(TRANSLATIONS.zh, { taskPageSummary: '第 {page} 页 · 本页 {count} 项 / 共 {total} 项' });
+Object.assign(TRANSLATIONS.en, { taskPageSummary: 'Page {page} · {count} shown / {total} total' });
 
 function t(key, values = {}) {
   const raw = TRANSLATIONS[state.language]?.[key] ?? TRANSLATIONS.zh[key] ?? key;

@@ -1,4 +1,28 @@
-importScripts('library.js', 'media-core.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
+importScripts('download-lifecycle.js', 'media-core.js', 'library-analysis.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
+
+const downloadLifecycle = DownloadLifecycle.createDownloadLifecycle({
+  downloads: chrome.downloads, db: ImageCollectorDB,
+  notify: async (record) => {
+    if (!record.submissionComplete && !activeJobs.has(record.jobId)) {
+      await ImageCollectorDB.recoverInterruptedDownloads([...activeJobs.keys()]);
+      record = await ImageCollectorDB.getDownload(record.jobId) || record;
+    }
+    const detail = workerText(record.language, record.status === 'completed' ? 'taskComplete' : ['failed', 'partial'].includes(record.status) ? 'taskFailed' : record.status === 'cancelled' ? 'cancelTask' : 'browserDownloading');
+    await chrome.runtime.sendMessage({ type: 'downloadTaskChanged', jobId: record.jobId, status: record.status });
+    await chrome.runtime.sendMessage({ type: 'downloadProgress', jobId: record.jobId, phase: record.phase, completed: record.completed, total: record.count, failed: record.failed, percent: record.percent, detail });
+  }
+});
+// A restarted worker must also reconcile jobs that never obtained a browser ID.
+void downloadLifecycle.recover().then(() => ImageCollectorDB.recoverInterruptedDownloads([...activeJobs.keys()])).catch(() => {});
+
+function waitForBrowserDownload(jobId, downloadId, images) {
+  return downloadLifecycle.wait(jobId, downloadId, images.map((image) => image.url));
+}
+
+function respondQueuedJob(promise, jobId, sendResponse) {
+  Promise.resolve(promise.accepted).then((persisted) => sendResponse({ ok: true, queued: true, persisted: persisted !== false, jobId })).catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+  promise.catch(() => {});
+}
 
 const MIME_EXTENSIONS = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
@@ -53,7 +77,7 @@ const WORKER_TRANSLATIONS = {
     queued: '等待下载队列', queueAhead: '已加入下载队列，前方 {count} 个任务', queueStarting: '正在启动下载任务',
     prepareDownload: '准备提交下载任务', cancelTask: '下载任务已取消', submitting: '正在提交 {current}/{total}：{name}', processed: '已处理 {count}/{total} 张图片', submitted: '下载任务已提交，成功 {count} 张', noStart: '没有图片能够开始下载',
     prepareRead: '准备读取图片', reading: '正在读取 {current}/{total}：{name}', readCount: '已读取 {count}/{total} 张图片', noZipImages: '没有可加入 ZIP 的图片', cannotRead: '图片无法读取，可能受跨域或防盗链限制', zipLimit: 'ZIP 已达到图片数量或总大小上限', zipTimeout: 'ZIP 读取时间已达到上限', compressing: '正在压缩 {count} 张图片', zipSubmitted: 'ZIP 已提交下载，共 {count} 张图片', zipFailed: 'ZIP 下载失败',
-    taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
+    browserDownloading: '浏览器正在保存文件', taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
     downloadFailed: '下载失败', readFailed: '读取失败', queueFailed: '下载任务失败',
     loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应',
     downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '视频分片下载失败，未生成不完整文件', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭', videoLiveUnsupported: '暂不支持保存未结束的直播视频', videoChangedInit: '视频初始化信息发生变化，暂不支持合并', videoSeparateTracksUnsupported: '独立音视频轨合并仅支持 fMP4 格式', videoInvalidStream: '视频数据不完整或格式异常，未生成文件', videoStreamLimit: '视频超过大小或分片数量限制', videoRangeUnsupported: '服务器未正确返回所需视频分片范围'
@@ -64,7 +88,7 @@ const WORKER_TRANSLATIONS = {
     queued: 'Download queue', queueAhead: 'Added to queue; {count} task(s) ahead', queueStarting: 'Starting download task',
     prepareDownload: 'Preparing download tasks', cancelTask: 'Download task cancelled', submitting: 'Submitting {current}/{total}: {name}', processed: 'Processed {count}/{total} image(s)', submitted: 'Download tasks submitted; {count} succeeded', noStart: 'No image could be started',
     prepareRead: 'Preparing to read images', reading: 'Reading {current}/{total}: {name}', readCount: 'Read {count}/{total} image(s)', noZipImages: 'No images could be added to the ZIP', cannotRead: 'Images could not be read; cross-origin or hotlink protection may be blocking access', zipLimit: 'The ZIP reached its image-count or total-size limit', zipTimeout: 'ZIP reading reached its time limit', compressing: 'Compressing {count} image(s)', zipSubmitted: 'ZIP download submitted with {count} image(s)', zipFailed: 'ZIP download failed',
-    taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
+    browserDownloading: 'Browser is saving files', taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
     downloadFailed: 'Download failed', readFailed: 'Read failed', queueFailed: 'Download task failed',
     loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond',
     downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'A segment failed; no incomplete video was saved', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled', videoLiveUnsupported: 'Live or unfinished streams cannot be saved as complete videos', videoChangedInit: 'Changing initialization segments are not supported', videoSeparateTracksUnsupported: 'Separate audio/video tracks require fMP4', videoInvalidStream: 'Invalid or incomplete media; no file was saved', videoStreamLimit: 'Video exceeds size or segment count limits', videoRangeUnsupported: 'Server did not return the requested video byte range'
@@ -93,13 +117,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'downloadImages') {
     const jobId = message.jobId || createJobId();
     const images = Array.isArray(message.images) ? message.images : [];
-    enqueueJob(jobId, images, () => runDownloadJob('images', images, Boolean(message.saveAs), jobId, message), 'images', message.language).then((result) => sendResponse(result));
+    respondQueuedJob(enqueueJob(jobId, images, () => runDownloadJob('images', images, Boolean(message.saveAs), jobId, message), 'images', message.language, message), jobId, sendResponse);
     return true;
   }
   if (message.type === 'downloadZip') {
     const jobId = message.jobId || createJobId();
     const images = Array.isArray(message.images) ? message.images : [];
-    enqueueJob(jobId, images, () => runDownloadJob('zip', images, Boolean(message.saveAs), jobId, message), 'zip', message.language).then((result) => sendResponse(result));
+    respondQueuedJob(enqueueJob(jobId, images, () => runDownloadJob('zip', images, Boolean(message.saveAs), jobId, message), 'zip', message.language, message), jobId, sendResponse);
     return true;
   }
   if (message.type === 'inspectImages') {
@@ -139,7 +163,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message.type === 'downloadStream') {
-    enqueueVideoDownload(message.media || {}, message, message.jobId).then((result) => sendResponse(result));
+    const jobId = message.jobId || createJobId();
+    respondQueuedJob(enqueueVideoDownload(message.media || {}, message, jobId), jobId, sendResponse);
     return true;
   }
   if (message.type === 'cacheImage') {
@@ -147,22 +172,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message.type === 'cancelDownload') {
-    cancelDownload(message.jobId);
-    sendResponse({ ok: true });
+    Promise.resolve(cancelDownload(message.jobId)).then(() => sendResponse({ ok: true })).catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }
   if (message.type === 'pauseDownload') {
-    pauseDownload(message.jobId);
-    sendResponse({ ok: true });
+    Promise.resolve(pauseDownload(message.jobId)).then(() => sendResponse({ ok: true })).catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }
   if (message.type === 'resumeDownload') {
-    resumeDownload(message.jobId);
-    sendResponse({ ok: true });
+    Promise.resolve(resumeDownload(message.jobId)).then(() => sendResponse({ ok: true })).catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
     return true;
   }
   if (message.type === 'recoverDownloadTasks') {
-    ImageCollectorDB.recoverInterruptedDownloads([...activeJobs.keys()])
+    downloadLifecycle.recover().then(() => ImageCollectorDB.recoverInterruptedDownloads([...activeJobs.keys()]))
       .then((recovered) => sendResponse({ ok: true, recovered }))
       .catch(() => sendResponse({ ok: false, recovered: 0 }));
     return true;
@@ -416,18 +438,18 @@ async function handleContextDownload(info, tab) {
   const settings = await chrome.storage.local.get({ saveAs: true, zipLayout: 'flat', conflictAction: 'uniquify', filenameTemplate: '{name}', dateFolder: false, language: null });
   settings.language = settings.language || await getLanguage();
   const jobId = createJobId();
-  enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language);
+  enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language, settings);
 }
 
 function enqueueVideoDownload(media, settings = {}, jobId = createJobId()) {
   const candidate = VideoCore.classifyVideoRequest(media.url, { pageUrl: media.pageUrl, contentType: media.contentType || media.mime });
   const descriptor = { ...media, ...candidate };
   if (descriptor.kind === 'manifest') {
-    return enqueueJob(jobId, [descriptor], () => VideoSniffer.downloadStreamJob(descriptor, Boolean(settings.saveAs), jobId, settings), 'video', settings.language);
+    return enqueueJob(jobId, [descriptor], () => VideoSniffer.downloadStreamJob(descriptor, Boolean(settings.saveAs), jobId, settings), 'video', settings.language, settings);
   }
   const image = { ...descriptor, displayUrl: descriptor.url, source: 'VIDEO', frameUrl: descriptor.pageUrl,
     videoMedia: true, original: true, candidateUrls: [descriptor.url] };
-  return enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language);
+  return enqueueJob(jobId, [image], () => runDownloadJob('images', [image], Boolean(settings.saveAs), jobId, settings), 'images', settings.language, settings);
 }
 
 async function handleContextVideoDownload(info, tab) {
@@ -488,18 +510,19 @@ async function runDownloadJob(kind, images, saveAs, jobId, settings) {
   const result = kind === 'zip'
     ? await downloadZip(images, saveAs, jobId, settings)
     : await downloadImages(images, saveAs, jobId, settings);
-  await saveDownloadRecord(kind, images, result, jobId, language);
+  await saveDownloadRecord(kind, images, result, jobId, language, settings);
   return result;
 }
 
-async function saveDownloadRecord(kind, images, result, jobId = '', language = 'zh') {
+async function saveDownloadRecord(kind, images, result, jobId = '', language = 'zh', settings = {}) {
   try {
     const record = {
       id: jobId || undefined,
       jobId,
       kind,
-      status: result.cancelled ? 'cancelled' : result.ok && result.failed?.length ? 'partial' : result.ok ? 'started' : 'failed',
+      status: result.cancelled ? 'cancelled' : result.ok && result.failed?.length ? 'partial' : result.ok ? 'completed' : 'failed',
       urls: images.map((image) => image.url),
+      images: images.map(MediaCore.downloadDescriptor), options: MediaCore.downloadOptions({ ...settings, language }),
       count: images.length,
       started: result.started || 0,
       completed: Array.isArray(result.completedUrls) ? result.completedUrls.length : (result.ok ? images.length - (result.failed?.length || 0) : 0),
@@ -515,8 +538,21 @@ async function saveDownloadRecord(kind, images, result, jobId = '', language = '
       paused: false,
       completedAt: Date.now()
     };
-    const updated = jobId ? await ImageCollectorDB.updateDownload(jobId, record) : null;
+    const descriptors = new Map(images.map((image) => [image.url, MediaCore.downloadDescriptor(image)]));
+    const completed = new Set(kind === 'images' ? result.completedUrls || [] : []);
+    if (!result.ok && kind !== 'images') { record.completed = 0; record.completedUrls = []; }
+    if (result.cancelled || !result.ok) {
+      const known = new Set(record.failedItems.map((item) => item.url));
+      for (const image of images) if (!completed.has(image.url) && !known.has(image.url)) record.failedItems.push({ url: image.url, candidateUrls: imageCandidates(image), stage: 'download', code: result.cancelled ? 'cancelled' : result.errorCode || 'unknown', error: result.error || workerText(language, 'downloadFailed') });
+    }
+    record.failedItems = record.failedItems.map((item) => ({ ...item, image: descriptors.get(item.url) || item.image }));
+    record.failed = record.failedItems.length;
+    record.cancelled = Boolean(result.cancelled);
+    record.language = normalizeLanguage(language);
+    record.submissionComplete = true;
+    const updated = jobId ? await ImageCollectorDB.updateDownload(jobId, (previous) => ({ ...record, images: previous.images?.length ? previous.images : record.images, options: previous.options || record.options, ...(previous.browserDownloads?.length ? DownloadLifecycle.summarize({ ...previous, ...record }) : {}) })) : null;
     if (!updated) await ImageCollectorDB.saveDownload(record);
+    if (jobId) await chrome.runtime.sendMessage({ type: 'downloadTaskChanged', jobId }).catch(() => {});
   } catch {
     // Downloading remains usable even if IndexedDB is unavailable or full.
   }
@@ -773,6 +809,7 @@ async function downloadImages(images, saveAs, jobId, settings = {}) {
         await chrome.downloads.cancel(downloadId).catch(() => {});
         return finishDownloadJob(jobId, { ok: started > 0, started, failed, completedUrls, cancelled: true, error: workerText(language, 'cancelTask') }, total, failed.length, language);
       }
+      await waitForBrowserDownload(jobId, downloadId, [image]);
       started += 1;
       completedUrls.push(image.url);
       job.completedUrls.add(image.url);
@@ -852,6 +889,7 @@ async function downloadZip(images, saveAs, jobId, settings = {}) {
     const filename = zipDownloadFilename(settings);
     const downloadId = await chrome.downloads.download({ url: dataUrl, filename, saveAs, conflictAction: normalizeConflictAction(settings.conflictAction) });
     job.downloadIds.add(downloadId);
+    await waitForBrowserDownload(jobId, downloadId, images.filter((image) => completedUrls.includes(image.url)));
     sendProgress(jobId, { phase: 'complete', completed: total, total, failed: failed.length, percent: 100, detail: workerText(language, 'zipSubmitted', { count: entries.length }) });
     return finishJob(jobId, { ok: true, started: 1, failed, completedUrls, filename });
   } catch (error) {
@@ -979,22 +1017,24 @@ function createJobId() {
   return `${Date.now()}-${suffix}`;
 }
 
-function enqueueJob(jobId, images, task, kind = 'images', language = 'zh') {
+function enqueueJob(jobId, images, task, kind = 'images', language = 'zh', settings = {}) {
   const normalizedLanguage = normalizeLanguage(language);
   const job = beginJob(jobId, normalizedLanguage);
   const item = { jobId, images, task, kind, language: normalizedLanguage, resolve: null };
   const position = downloadQueue.length + (queueRunning ? 1 : 0);
   job.queueItem = item;
-  ImageCollectorDB.saveDownload({
+  const accepted = ImageCollectorDB.saveDownload({
     id: jobId, jobId, kind, status: 'queued', urls: images.map((image) => image.url), count: images.length,
-    phase: 'queued', percent: 0, detail: workerText(normalizedLanguage, 'queued'), paused: false
-  }).catch(() => {}).finally(() => processQueue());
+    phase: 'queued', percent: 0, detail: workerText(normalizedLanguage, 'queued'), paused: false, language: normalizedLanguage,
+    images: images.map(MediaCore.downloadDescriptor), options: MediaCore.downloadOptions({ ...settings, language: normalizedLanguage })
+  }).then(() => true).catch(() => false).finally(() => { void processQueue(); });
   sendProgress(jobId, {
     phase: 'queued', completed: 0, total: images.length, failed: 0, percent: 0,
     detail: position ? workerText(normalizedLanguage, 'queueAhead', { count: position }) : workerText(normalizedLanguage, 'queueStarting')
   });
   const promise = new Promise((resolve) => { item.resolve = resolve; });
   downloadQueue.push(item);
+  promise.accepted = accepted;
   return promise;
 }
 
@@ -1044,9 +1084,17 @@ function updateQueueProgress() {
   });
 }
 
+async function controlSavedBrowserDownloads(jobId, action) {
+  const record = await ImageCollectorDB.getDownload(jobId);
+  await Promise.all((record?.browserDownloads || []).filter((item) => item.state === 'in_progress').map(async (item) => {
+    await chrome.downloads[action](item.id);
+    await downloadLifecycle.sync(item.id);
+  }));
+}
+
 function cancelDownload(jobId) {
   const job = activeJobs.get(jobId);
-  if (!job) return;
+  if (!job) return controlSavedBrowserDownloads(jobId, 'cancel');
   job.cancelled = true;
   if (job.queueItem) {
     const index = downloadQueue.indexOf(job.queueItem);
@@ -1071,14 +1119,18 @@ function cancelDownload(jobId) {
 
 function pauseDownload(jobId) {
   const job = activeJobs.get(jobId);
-  if (!job || job.cancelled) return;
+  if (!job) return controlSavedBrowserDownloads(jobId, 'pause');
+  if (job.cancelled) return;
+  job.downloadIds.forEach((id) => chrome.downloads.pause(id).catch(() => {}));
   job.paused = true;
   sendProgress(jobId, { phase: 'paused', detail: workerText(job.language, 'paused') });
 }
 
 function resumeDownload(jobId) {
   const job = activeJobs.get(jobId);
-  if (!job || job.cancelled) return;
+  if (!job) return controlSavedBrowserDownloads(jobId, 'resume');
+  if (job.cancelled) return;
+  job.downloadIds.forEach((id) => chrome.downloads.resume(id).catch(() => {}));
   job.paused = false;
   job.resumeResolvers.forEach((resolve) => resolve());
   job.resumeResolvers.clear();
@@ -1108,7 +1160,8 @@ function sendProgress(jobId, progress) {
   const job = activeJobs.get(jobId);
   if (job) {
     const phase = progress.phase || '';
-    const status = phase === 'queued' ? 'queued' : phase === 'paused' ? 'paused' : phase === 'complete' ? 'completed' : phase === 'failed' ? 'failed' : phase === 'cancelled' ? 'cancelled' : 'running';
+    // Terminal task states are committed with their final retry/context snapshot.
+    const status = phase === 'queued' ? 'queued' : phase === 'paused' ? 'paused' : 'running';
     const updates = {
       status, phase, percent: Number(progress.percent) || 0, detail: progress.detail || '', paused: status === 'paused',
       completed: Number(progress.completed) || 0, failed: Number(progress.failed) || 0
@@ -1190,6 +1243,7 @@ function normalizeConflictAction(value) {
 }
 
 function failureCode(error) {
+  if (typeof error?.code === 'string') return error.code;
   if (error?.name === 'AbortError') return 'cancelled';
   if (error?.name === 'TimeoutError') return 'timeout';
   const message = String(error?.message || error || '').trim();
@@ -1203,7 +1257,7 @@ function failureCode(error) {
 }
 
 function readableError(error, fallback, language = 'zh') {
-  if (error?.name === 'AbortError') return workerText(language, 'cancelTask');
+  if (error?.name === 'AbortError' || error?.code === 'USER_CANCELED') return workerText(language, 'cancelTask');
   if (error?.name === 'TimeoutError') return workerText(language, 'requestTimeout');
   const message = String(error?.message || error || '').trim();
   if (/HTTP\s+401\b/i.test(message)) return workerText(language, 'loginRequired');

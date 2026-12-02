@@ -152,3 +152,30 @@ test('cancelling a stalled progressive body does not retry or submit a download'
   assert.equal(job.controllers.size, 0);
   assert.equal(worker.downloadRequests.length, 0);
 });
+
+test('the real media queue does not succeed before browser completion', async () => {
+  const worker = mediaWorker({ downloadState: 'in_progress' });
+  let settled = false;
+  const pending = worker.run({ url: base + '/source.mp4', kind: 'direct', format: 'mp4' }).then((result) => { settled = true; return result; });
+  while (!worker.downloads.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(settled, false);
+  assert.equal(worker.tasks.get('qa-job').status, 'running');
+  await worker.changeDownload(1, 'complete');
+  assert.equal((await pending).ok, true);
+  assert.equal(worker.tasks.get('qa-job').status, 'completed');
+});
+
+test('UI submission acknowledges the durable queue before a slow browser download finishes', async () => {
+  const worker = mediaWorker({ downloadState: 'in_progress' });
+  const accepted = worker.dispatch({ type: 'downloadImages', jobId: 'slow-ui', language: 'en', images: [{ url: base + '/source.mp4', format: 'mp4' }] });
+  const response = await Promise.race([accepted, new Promise((resolve) => setTimeout(() => resolve('timeout'), 100))]);
+  try {
+    assert.equal(response.queued, true);
+    assert.equal(response.jobId, 'slow-ui');
+  } finally {
+    while (!worker.downloads.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    await worker.changeDownload(1, 'complete');
+    await accepted;
+  }
+});

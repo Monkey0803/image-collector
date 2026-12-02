@@ -239,14 +239,14 @@ function joinChunks(chunks) {
 async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
   const language = settings.language || 'zh';
   const job = getJob(jobId);
-  const pageUrl = String(media?.pageUrl || '');
+  const pageUrl = String(media?.frameUrl || media?.pageUrl || '');
   const originalUrl = String(media?.url || '');
   const failed = [];
   const budget = { used: 0 };
   let manifestUrl = originalUrl;
   const finish = async (result) => {
     const done = finishJob(jobId, result);
-    await saveDownloadRecord('video', [{ url: originalUrl }], done, jobId, language);
+    await saveDownloadRecord('video', [media], done, jobId, language, settings);
     return done;
   };
   const fail = (message, code) => Object.assign(new Error(message), { code });
@@ -335,6 +335,7 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
       saveAs: Boolean(saveAs), conflictAction: normalizeConflictAction(settings.conflictAction) });
     job.downloadIds.add(downloadId);
     if (job.cancelled) { await chrome.downloads.cancel(downloadId); throw new DOMException('Cancelled', 'AbortError'); }
+    await waitForBrowserDownload(jobId, downloadId, [media]);
     sendProgress(jobId, { phase: 'complete', completed: total, total, failed: 0, percent: 100, detail: workerText(language, 'videoSubmitted') });
     return finish({ ok: true, started: 1, failed: [], completedUrls: [originalUrl], filename, bytes: bytes.length });
   } catch (error) {

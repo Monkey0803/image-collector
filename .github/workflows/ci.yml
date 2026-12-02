@@ -64,3 +64,28 @@ jobs:
             echo "base $BASE unavailable; checking the last commit instead"
             git diff --check HEAD~1 HEAD
           fi
+
+  browser-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_MODULE: ${{ runner.temp }}/collector-browser-tools/node_modules/playwright
+      COLLECTOR_QA_OUTPUT: ${{ runner.temp }}/collector-browser-artifacts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/collector-browser-tools" --no-save --ignore-scripts playwright@1.65.2
+          "$RUNNER_TEMP/collector-browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify unpacked extension in Chromium
+        run: node scripts/verify-workbench-browser.cjs
+      - name: Upload browser screenshots, downloads and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-verification
+          path: ${{ env.COLLECTOR_QA_OUTPUT }}
+          if-no-files-found: warn

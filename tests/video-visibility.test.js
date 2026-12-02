@@ -65,7 +65,7 @@ test('sniffed videos are merged into the result grid and downloadable', () => {
   assert.match(popup, /videoSniffed: true/);
   // Manifest videos must be routed to the segment-join pipeline, not saved as playlist text.
   assert.match(popup, /videoSniffed && image\.sniffKind === 'manifest'/);
-  assert.match(popup, /void downloadSniffedVideo\(/);
+  assert.match(popup, /await downloadSniffedVideo\(/);
   assert.match(worker, /video: '\.mp4', m3u8: '\.ts', mpd: '\.mp4'/);
 });
 

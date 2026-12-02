@@ -100,6 +100,8 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 
 预览优先展示媒体、切换、缩放、收藏和下载，地址、标签与集合可展开查看。使用 Tab 操作控件，导航支持左右方向键、Home/End，Escape 关闭预览并恢复焦点。保留中英文、深色与紧凑模式；自动主题会跟随系统切换。
 
+下载队列接受请求后立即返回“已提交”，文件、ZIP 和流媒体均以浏览器实际完成保存为成功；后台重启后按持久化下载 ID 恢复，取消时保留未提交资源。重试保留原始候选地址、来源页、媒体类型和下载选项；旧版“已开始”记录归入进行中，不作为成功凭据。任务中心每页 50 项，先筛选再分页，批量失败重试和错误报告覆盖全部失败记录。相似阈值 0 仅匹配相同感知哈希；素材库复用读取快照、按需缓存分析，选择和加载更多复用已有卡片。
+
 ### 安装方式
 
 当前项目未发布到 Chrome Web Store，需要通过 Chrome 的“加载已解压的扩展程序”安装。
@@ -421,7 +423,9 @@ download_image/
 ├── workbench.js        # 共享图库控件与 SVG 图标
 ├── docs/               # 已确认方案与实施记录
 ├── popup.js            # 图片扫描、筛选、分类、选择和下载请求
+├── library-analysis.js # 按快照缓存的重复及相似分组
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
+├── download-lifecycle.js # 浏览器下载状态跟踪与恢复
 ├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
 ├── dash-core.js        # 静态 DASH 清单、时间线和轨道解析
 ├── mp4-mux.js          # fMP4 音视频轨道无损复用与轨道 ID 重映射
@@ -478,7 +482,13 @@ scripts/package-extension.sh
 
 #### 图库工作台浏览器验收
 
-运行 `node scripts/verify-workbench-browser.cjs` 可在独立临时 Chromium 配置中加载扩展，使用本地合成媒体检查扫描、文件/ZIP 下载、素材库和多视图响应式布局。需有可用的 Playwright 与 Chromium，可用 `PLAYWRIGHT_MODULE`、`CHROMIUM_EXECUTABLE` 指定现有安装。脚本输出截图和下载文件所在的临时目录，结束后清理测试配置，不访问日常浏览器配置。
+运行 `node scripts/verify-workbench-browser.cjs` 可在独立临时 Chromium 配置中加载扩展，检查真实扫描、文件/ZIP 字节、后台重启恢复、取消、受保护视频重试、任务分页、5000 项 IndexedDB 素材库及 60 组布局。CI 固定使用 Playwright 1.65.2 与对应 Chromium，并上传截图、下载文件和性能测量；本机可使用下面的相同命令。可用 `CHROMIUM_EXECUTABLE` 指定现有浏览器、`COLLECTOR_QA_OUTPUT` 指定产物目录；结束后清理测试配置，不访问日常浏览器配置。此测试使用本地夹具，登录网站验收单独记录在 QA.md。
+
+```bash
+npm install --prefix /tmp/collector-browser-tools --no-save --ignore-scripts playwright@1.65.2
+/tmp/collector-browser-tools/node_modules/.bin/playwright install chromium
+PLAYWRIGHT_MODULE=/tmp/collector-browser-tools/node_modules/playwright node scripts/verify-workbench-browser.cjs
+```
 
 ### 在 GitHub 上发布
 
@@ -616,6 +626,8 @@ All five views remain discoverable. Current and Library share an aligned grid, t
 
 Preview keeps media, navigation, zoom, favorite and download controls prominent; expand details for addresses, tags and collections. Tab navigates controls; arrow keys and Home/End switch navigation tabs; Escape closes preview and restores focus. Chinese/English, dark/compact modes and system theme changes remain supported.
 
+
+Queue acceptance immediately returns “Submitted”. Files, ZIP archives and streams succeed only after the browser confirms the saved download; persisted download IDs allow recovery after a worker restart, and cancellation preserves unsubmitted resources. Retries retain candidates, source pages, media types and original download options. Legacy “started” records remain active rather than proving success. Tasks are filtered before pagination in pages of 50; bulk retry and failure reports cover all failed records. Similarity threshold 0 matches identical perceptual hashes only. Library reads share a snapshot, analysis is cached on demand, and selection/load-more reuse existing cards.
 ### Installation
 
 This project is distributed as an unpacked Chrome extension rather than through the Chrome Web Store.
@@ -942,7 +954,9 @@ download_image/
 ├── workbench.js        # Shared gallery controls and SVG icons
 ├── docs/               # Approved implementation plans
 ├── popup.js            # Scanning, filtering, categorization, selection, and messages
+├── library-analysis.js # Snapshot-cached duplicate and similarity groups
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
+├── download-lifecycle.js # Browser download lifecycle and recovery
 ├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
 ├── dash-core.js        # Static DASH manifest, timeline, and track parsing
 ├── mp4-mux.js          # Lossless fMP4 track muxing and track ID remapping
@@ -999,7 +1013,13 @@ The script writes `dist/image-collector-<version>.zip` and **automatically syncs
 
 #### Workbench browser verification
 
-`node scripts/verify-workbench-browser.cjs` loads the unpacked extension in an isolated temporary Chromium profile, serves synthetic media locally, exercises real scanning/downloads/IndexedDB, and checks responsive view layouts. It requires an available Playwright module and Chromium executable; select existing installations with `PLAYWRIGHT_MODULE` and `CHROMIUM_EXECUTABLE`. Screenshots and test downloads are written to the reported temporary artifact directory; the profile is removed after the run. This command does not interact with your normal browser profile.
+`node scripts/verify-workbench-browser.cjs` loads the unpacked extension in an isolated temporary Chromium profile and verifies scanning, saved file/ZIP bytes, worker restart recovery, cancellation, protected-video retry, task pagination, 5,000 IndexedDB resources and 60 layout combinations. CI pins Playwright 1.65.2 with its matching Chromium and uploads screenshots, downloads and measurements; run the same commands below locally. Use `CHROMIUM_EXECUTABLE` for an existing browser or `COLLECTOR_QA_OUTPUT` for an artifact directory. The temporary profile is removed afterward without accessing your normal browser profile. Tests use local fixtures; signed-in website acceptance is recorded separately in QA.md.
+
+```bash
+npm install --prefix /tmp/collector-browser-tools --no-save --ignore-scripts playwright@1.65.2
+/tmp/collector-browser-tools/node_modules/.bin/playwright install chromium
+PLAYWRIGHT_MODULE=/tmp/collector-browser-tools/node_modules/playwright node scripts/verify-workbench-browser.cjs
+```
 
 ### Publish on GitHub
 
