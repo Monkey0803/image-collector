@@ -8,8 +8,8 @@
   </head>
   <body aria-busy="true">
     <div id="initGate" class="init-gate" role="status" aria-live="polite"><span class="spinner"></span><span id="initGateLabel">正在准备扩展…</span></div>
-    <main class="app-shell">
-      <header class="topbar">
+    <main class="app-shell" data-view="page">
+      <header class="topbar"><strong id="workspaceViewTitle" hidden></strong>
         <div class="topbar-identity" aria-label="当前页面">
           <span class="page-icon" id="pageIcon">◎</span>
           <div class="page-copy">
@@ -34,11 +34,11 @@
       </div>
 
       <nav class="view-switcher" aria-label="视图切换">
-        <button id="pageViewButton" class="view-tab active" type="button" aria-selected="true" title="当前页面"><span class="view-tab-icon" aria-hidden="true">▤</span><span class="view-tab-text">当前页面</span></button>
-        <button id="libraryViewButton" class="view-tab" type="button" aria-selected="false" title="素材库"><span class="view-tab-icon" aria-hidden="true">★</span><span class="view-tab-text">素材库</span><span id="favoriteCount">0</span></button>
-        <button id="historyViewButton" class="view-tab" type="button" aria-selected="false" title="历史"><span class="view-tab-icon" aria-hidden="true">◷</span><span class="view-tab-text">历史</span></button>
-        <button id="taskViewButton" class="view-tab" type="button" aria-selected="false" title="任务"><span class="view-tab-icon" aria-hidden="true">⇩</span><span class="view-tab-text">任务</span></button>
-        <button id="settingsViewButton" class="view-tab" type="button" aria-selected="false" title="设置"><span class="view-tab-icon" aria-hidden="true">⚙</span><span class="view-tab-text">设置</span></button>
+        <button data-wb-aria="page" id="pageViewButton" class="view-tab active" type="button" aria-selected="true" title="当前页面"><span class="view-tab-icon" aria-hidden="true">▤</span><span class="view-tab-text">当前页面</span></button>
+        <button data-wb-aria="library" id="libraryViewButton" class="view-tab" type="button" aria-selected="false" title="素材库"><span class="view-tab-icon" aria-hidden="true">★</span><span class="view-tab-text">素材库</span><span id="favoriteCount">0</span></button>
+        <button data-wb-aria="history" id="historyViewButton" class="view-tab" type="button" aria-selected="false" title="历史"><span class="view-tab-icon" aria-hidden="true">◷</span><span class="view-tab-text">历史</span></button>
+        <button data-wb-aria="tasks" id="taskViewButton" class="view-tab" type="button" aria-selected="false" title="任务"><span class="view-tab-icon" aria-hidden="true">⇩</span><span class="view-tab-text">任务</span></button>
+        <button data-wb-aria="settings" id="settingsViewButton" class="view-tab" type="button" aria-selected="false" title="设置"><span class="view-tab-icon" aria-hidden="true">⚙</span><span class="view-tab-text">设置</span></button>
       </nav>
 
       <details id="multiPagePanel" class="multi-page-panel">
@@ -51,7 +51,11 @@
             <label class="multi-page-scope"><span id="multiPageScopeLabel">采集范围</span><select id="multiPageScope" aria-label="采集范围"><option value="current">当前标签页</option><option value="selected">选中的标签页</option><option value="window">当前窗口全部标签页</option></select></label>
             <span id="multiPageHint" class="format-hint">选择多个标签页后合并结果</span>
           </div>
-          <div id="tabSelectionList" class="tab-selection-list" role="group" aria-label="选择标签页"></div>
+          <div class="scan-options">
+          <label><span>扫描上限</span><select id="scanLimit" aria-label="最大扫描图片数量"><option value="200">200 张</option><option value="500" selected>500 张</option><option value="1000">1000 张</option><option value="0">不限</option></select></label>
+          <label><input id="autoScroll" type="checkbox" /><span>自动滚动加载懒加载图片</span></label>
+        </div><p class="wb-help" data-wb-label="nextScan">更改后下次扫描生效</p>
+        <div id="tabSelectionList" class="tab-selection-list" role="group" aria-label="选择标签页"></div>
           <div class="multi-page-actions">
             <button id="selectAllTabs" class="subtle-button" type="button">全选标签页</button>
             <button id="clearSelectedTabs" class="subtle-button" type="button">清除选择</button>
@@ -149,14 +153,13 @@
         </div>
         <label class="original-filter"><input id="originalOnly" type="checkbox" /><span>仅显示原图候选</span><small>优先使用页面提供的高清地址</small></label>
         <label class="aspect-filter" hidden><span>宽高比</span><select id="aspectRatio" aria-label="按宽高比筛选"><option value="all">全部比例</option><option value="landscape">横向图片</option><option value="portrait">纵向图片</option><option value="square">正方形</option></select></label>
-        <div class="scan-options">
-          <label><span>扫描上限</span><select id="scanLimit" aria-label="最大扫描图片数量"><option value="200">200 张</option><option value="500" selected>500 张</option><option value="1000">1000 张</option><option value="0">不限</option></select></label>
-          <label><input id="autoScroll" type="checkbox" /><span>自动滚动加载懒加载图片</span></label>
-        </div>
+
         </div>
       </details>
 
       <section class="results-section">
+        <div class="wb-grid-toolbar"><div data-grid-control></div><button id="openPageFilters" class="subtle-button" type="button" data-wb-label="filters">筛选</button></div>
+        <div id="activeFilterChips" class="wb-filter-chips" aria-live="polite"></div>
         <div class="results-heading">
           <h2 id="resultsTitle">图片结果</h2>
           <span id="resultCount" class="result-count">0 张图片</span>
@@ -186,6 +189,7 @@
             <p id="shortcutHint" class="shortcut-hint">快捷键：⌘/Ctrl+A 全选 · I 反选 · / 搜索 · R 重新扫描</p>
           </details>
         </div>
+        <span id="pageLoadedCount" class="wb-loaded-count"></span>
         <div id="imageGrid" class="image-grid"></div>
         <button id="loadMoreImages" class="load-more-button" type="button" hidden>加载更多</button>
         <div id="emptyState" class="empty-state" hidden>
@@ -221,79 +225,7 @@
         </div>
       </details>
 
-      <section class="download-panel">
-        <div class="download-caption">
-          <div class="download-context"><p id="downloadEyebrow" class="eyebrow">EXPORT SELECTION</p><label class="save-option"><input id="saveAs" type="checkbox" /><span>下载时选择保存位置</span><span class="help" title="ZIP 下载或单张下载时会打开 Chrome 的保存对话框">?</span></label></div>
-          <span class="download-caption-note">支持普通文件与 ZIP</span>
-        </div>
-        <div id="downloadProgress" class="download-progress" hidden>
-          <div class="progress-heading">
-            <span id="progressLabel">准备下载</span>
-            <strong id="progressValue">0%</strong>
-          </div>
-          <div class="progress-track"><span id="progressBar"></span></div>
-          <div class="progress-detail">
-            <span id="progressDetail">等待任务开始</span>
-            <div class="progress-actions">
-              <button id="cancelButton" class="cancel-button" type="button" hidden>取消任务</button>
-              <button id="retryButton" class="retry-button" type="button" hidden>重试失败项 <span id="retryCount">0</span></button>
-            </div>
-          </div>
-          <div id="progressMetrics" class="progress-metrics" aria-live="polite"></div>
-        </div>
-        <div class="download-actions">
-          <button id="downloadAllButton" class="primary-button" type="button" disabled><span id="downloadAllCount">0</span> <span id="downloadAllLabel">张图片 · 全部下载</span></button>
-          <button id="downloadButton" class="secondary-button" type="button" disabled>下载选中 <span id="selectedCount">0</span></button>
-          <button id="zipButton" class="secondary-button" type="button" disabled><span class="zip-icon">▣</span> 下载 ZIP</button>
-        </div>
-        <details class="download-options">
-          <summary><span id="downloadOptionsLabel">下载设置</span><span class="details-chevron" aria-hidden="true">⌄</span></summary>
-          <div class="download-options-content">
-        <div class="zip-options">
-          <div class="download-settings">
-            <label><span>ZIP 分组</span><select id="zipLayout" aria-label="ZIP 文件夹分组方式">
-              <option value="flat">不分组</option>
-              <option value="domain">按网站</option>
-              <option value="format">按格式</option>
-              <option value="domain-format">按网站 / 格式</option>
-              <option value="page">按页面</option>
-              <option value="date">按日期</option>
-              <option value="domain-page">按网站 / 页面</option>
-              <option value="domain-date">按网站 / 日期</option>
-            </select></label>
-            <label class="date-folder-setting"><input id="dateFolder" type="checkbox" /><span>按日期建目录</span></label>
-          </div>
-        </div>
-        <details class="download-advanced">
-          <summary><span id="downloadAdvancedLabel">高级设置与批量管理</span><span class="details-chevron" aria-hidden="true">⌄</span></summary>
-          <div class="download-advanced-content">
-            <div class="download-settings">
-              <label><span>文件冲突</span><select id="conflictAction" aria-label="文件冲突处理方式">
-                <option value="uniquify">自动重命名</option>
-                <option value="overwrite">覆盖已有文件</option>
-                <option value="prompt">每次询问</option>
-              </select></label>
-              <label class="filename-setting"><span>文件名模板</span><input id="filenameTemplate" type="text" value="{name}" placeholder="{name}" title="支持 {name}、{filename}、{domain}、{format}、{width}、{height}、{date}" aria-label="文件名模板" /></label>
-            </div>
-            <div class="utility-actions">
-              <button id="exportJson" type="button">导出 JSON</button>
-              <button id="exportCsv" type="button">导出 CSV</button>
-              <button id="exportMarkdown" type="button">导出 Markdown</button>
-              <button id="exportHtml" type="button">导出 HTML</button>
-              <button id="exportContactSheet" type="button">导出联系表</button>
-            </div>
-            <div class="page-batch-actions">
-              <button id="pageFavoriteSelected" class="subtle-button" type="button" disabled>收藏选中</button>
-              <button id="pageTagSelected" class="subtle-button" type="button" disabled>给选中加标签</button>
-              <button id="pageArchiveSelected" class="subtle-button" type="button" disabled>归档选中</button>
-            </div>
-            <div class="download-utility-actions"><button id="copyFilteredUrls" class="subtle-button" type="button" disabled>复制当前结果 URL</button></div>
-            <p class="download-note">ZIP 会将当前选中的图片合并为一个文件，适合批量保存。</p>
-          </div>
-        </details>
-          </div>
-        </details>
-      </section>
+
       </div>
 
       <section id="libraryView" class="library-view" hidden aria-label="本地素材库">
@@ -315,10 +247,12 @@
             <span aria-hidden="true">⌕</span>
             <input id="librarySearch" type="search" placeholder="搜索图片、域名或标签" autocomplete="off" />
           </label>
-          <select id="libraryDuplicateScope" aria-label="去重筛选"><option value="all">全部素材</option><option value="duplicates">重复图片</option><option value="similar">相似图片</option><option value="invalid">无效图片</option></select>
+        </div>
+        <details class="wb-tool-panel"><summary data-wb-label="duplicateTools">重复与相似分析</summary><div class="wb-tool-content">          <select id="libraryDuplicateScope" aria-label="去重筛选"><option value="all">全部素材</option><option value="duplicates">重复图片</option><option value="similar">相似图片</option><option value="invalid">无效图片</option></select>
           <select id="duplicateStrategy" aria-label="保留策略"><option value="largest-dimension">保留最大尺寸</option><option value="largest-file">保留最大文件</option><option value="original">优先原图</option></select>
           <label class="search-box threshold-box"><span>相似阈值</span><input id="similarThreshold" type="range" min="0" max="32" value="8" /></label>
-        </div>
+</div></details>
+        <details class="wb-tool-panel"><summary data-wb-label="libraryManage">集合与数据管理</summary><div class="wb-tool-content">
         <section class="smart-collection-card" aria-label="智能集合管理">
           <div class="smart-collection-heading">
             <div>
@@ -371,12 +305,13 @@
             </div>
           </details>
         </div>
+        </div></details>
         <div id="libraryBatchToolbar" class="library-batch-toolbar" hidden>
           <label><input id="selectAllLibrary" type="checkbox" /><span>全选筛选结果</span></label><button id="selectLoadedLibrary" class="subtle-button" type="button">选择已加载</button><span id="librarySelectedSummary">已选 0</span><button id="invertLibrarySelection" class="subtle-button" type="button">反选</button><button id="clearLibrarySelection" class="subtle-button" type="button">清除选择</button>
-          <button id="bulkFavorite" class="subtle-button" type="button">批量收藏</button><button id="bulkTag" class="subtle-button" type="button">添加标签</button><button id="bulkRemoveTag" class="subtle-button" type="button">移除标签</button><button id="bulkCollection" class="subtle-button" type="button">归档到集合</button><button id="bulkDelete" class="subtle-button danger" type="button">删除</button><button id="libraryDownloadSelected" class="subtle-button" type="button" disabled>下载选中</button><button id="libraryZipSelected" class="subtle-button" type="button" disabled>下载 ZIP</button>
+          <button id="bulkFavorite" class="subtle-button" type="button">批量收藏</button><button id="bulkTag" class="subtle-button" type="button">添加标签</button><button id="bulkRemoveTag" class="subtle-button" type="button">移除标签</button><button id="bulkCollection" class="subtle-button" type="button">归档到集合</button><button id="bulkDelete" class="subtle-button danger" type="button">删除</button>
         </div>
         <div id="duplicateGroupList" class="duplicate-group-list" hidden></div>
-        <div class="library-filter-row">
+        <details class="wb-tool-panel"><summary data-wb-label="advancedFilters">更多筛选</summary><div class="wb-tool-content">        <div class="library-filter-row">
           <select id="libraryFormat" aria-label="按格式筛选"><option value="all">全部格式</option><option value="jpeg">JPEG</option><option value="png">PNG</option><option value="webp">WEBP</option><option value="avif">AVIF</option><option value="animated">动态图</option><option value="other">其它</option></select>
           <select id="librarySort" aria-label="素材库排序"><option value="updated">最近更新</option><option value="width">宽度</option><option value="height">高度</option><option value="size">文件大小</option></select>
           <details id="libraryExactFilters" class="library-exact-filters">
@@ -397,12 +332,15 @@
           <div class="range-presets" id="libraryAspectPresets"><button type="button" data-library-preset="aspect-landscape">横图</button><button type="button" data-library-preset="aspect-portrait">竖图</button><button type="button" data-library-preset="aspect-square">正方形</button></div>
         </div>
         <p id="librarySummary" class="library-summary">正在读取素材库…</p>
+</div></details>
+        <div class="wb-grid-toolbar"><div data-grid-control></div><span id="libraryLoadedCount" class="wb-loaded-count"></span></div>
         <div id="libraryGrid" class="image-grid library-grid"></div>
         <button id="loadMoreLibrary" class="load-more-button" type="button" hidden>加载更多</button>
         <div id="libraryEmpty" class="empty-state" hidden>
           <div class="empty-icon">☆</div>
           <strong>素材库还是空的</strong>
           <span>在当前页面收藏图片，或从右键菜单收藏网页图片。</span>
+          <button id="clearLibraryViewFilters" class="subtle-button" type="button" data-wb-label="clearLibraryFilters">查看全部素材</button>
         </div>
       </section>
 
@@ -436,6 +374,12 @@
           </div>
           <div class="task-heading-actions"><button id="retryAllTasks" class="text-button" type="button">重试失败任务</button><button id="exportFailureReport" class="text-button" type="button">导出错误报告</button><button id="refreshTasks" class="text-button" type="button">刷新</button></div>
         </div>
+        <div id="taskFilters" class="wb-task-filters" role="group" aria-label="任务分类">
+          <button type="button" data-task-filter="all" aria-pressed="true" data-wb-label="taskAll">全部</button>
+          <button type="button" data-task-filter="active" aria-pressed="false" data-wb-label="taskActive">进行中</button>
+          <button type="button" data-task-filter="failed" aria-pressed="false" data-wb-label="taskFailed">失败</button>
+          <button type="button" data-task-filter="completed" aria-pressed="false" data-wb-label="taskCompleted">已完成</button>
+        </div>
         <p class="task-summary" id="taskSummary">正在读取任务…</p>
         <div id="taskList" class="history-list"></div>
         <div id="taskEmpty" class="empty-state" hidden>
@@ -446,12 +390,17 @@
       </section>
       <section id="settingsView" class="history-view settings-view" hidden aria-label="扩展设置">
         <div class="section-heading"><div><p class="eyebrow">PREFERENCES</p><h2>设置与存储</h2></div><button id="refreshStorage" class="text-button" type="button">刷新</button></div>
-        <div id="storageStats" class="storage-stats">正在读取本地存储…</div>
-        <section class="settings-card" aria-label="视频下载">
+
+<details class="wb-settings-group" open><summary data-wb-label="appearance">外观与操作</summary><div class="wb-tool-content">        <section data-settings-card="appearance" class="settings-card" aria-label="外观与快捷键">
+          <div class="settings-card-heading"><div><p class="eyebrow">APPEARANCE</p><h3 id="appearanceTitle">外观与快捷键</h3></div><span class="settings-card-hint">本地设置</span></div>
+          <label class="settings-field"><span id="themeModeLabel">主题</span><select id="themeMode" aria-label="主题"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+          <label class="sync-option"><input id="compactMode" type="checkbox" /><span><strong id="compactModeLabel">紧凑模式</strong><small id="compactModeHint">减少间距，在窄侧栏显示更多图片。</small></span></label>
+          <div class="settings-inline-actions"><button id="openShortcuts" class="subtle-button" type="button">配置快捷键</button><span id="shortcutStatus" class="settings-field-hint"></span></div>
+        </section></div></details>
+<details class="wb-settings-group"><summary data-wb-label="scan">扫描与视频</summary><div class="wb-tool-content">        <section data-settings-card="video" class="settings-card" aria-label="视频下载">
           <div class="settings-card-heading"><div><p class="eyebrow">VIDEO</p><h3 id="videoSettingsTitle">视频下载</h3></div><span class="settings-card-hint" id="videoScopeHint">DRM 加密视频无法下载；流媒体会下载并合并分片后保存。</span></div>
           <label class="sync-option"><input id="enableVideoSniff" type="checkbox" /><span><strong id="videoSniffSettingLabel">启用视频嗅探</strong><small id="videoSniffSettingHint">监听页面的视频请求并在“视频嗅探”面板中列出，支持微博、Instagram、X/Twitter 与 Facebook。</small></span></label>
-        </section>
-        <section class="settings-card" aria-label="扫描规则">
+        </section>        <section data-settings-card="rules" class="settings-card" aria-label="扫描规则">
           <div class="settings-card-heading"><div><p class="eyebrow">SCAN RULES</p><h3>自定义扫描规则</h3></div><span class="settings-card-hint">按当前网站生效</span></div>
           <label class="settings-field"><span>包含选择器</span><textarea id="includeSelectors" rows="2" placeholder="例如：.gallery img, picture source"></textarea><small>每行一个 CSS 选择器；为空时使用默认扫描器。</small></label>
           <label class="settings-field"><span>排除选择器</span><textarea id="excludeSelectors" rows="2" placeholder="例如：.avatar, .icon"></textarea><small>匹配到的元素及其子元素不会加入结果。</small></label>
@@ -461,8 +410,8 @@
             <label><input id="includeIframes" type="checkbox" checked /><span>扫描 iframe</span></label>
           </div>
           <button id="saveScanRules" class="primary-button settings-save-button" type="button">保存扫描规则</button>
-        </section>
-        <section class="settings-card" aria-label="站点适配规则">
+        </section></div></details>
+<details class="wb-settings-group"><summary data-wb-label="sites">站点规则</summary><div class="wb-tool-content">        <section data-settings-card="sites" class="settings-card" aria-label="站点适配规则">
           <div class="settings-card-heading"><div><p class="eyebrow">SITE ADAPTERS</p><h3>站点适配与自动归档</h3></div><span class="settings-card-hint">按域名匹配</span></div>
           <label class="settings-field"><span>域名匹配</span><input id="adapterHost" type="text" placeholder="例如：xiaohongshu.com 或 *.example.com" /></label>
           <label class="settings-field"><span>图片选择器</span><input id="adapterSelector" type="text" placeholder="例如：.note-container img" /></label>
@@ -470,26 +419,93 @@
           <label class="settings-field"><span>自动归档到集合</span><select id="adapterCollection"><option value="">不自动归档</option></select></label>
           <div class="settings-inline-actions"><button id="saveSiteAdapter" class="primary-button" type="button">保存站点规则</button><button id="clearSiteAdapter" class="subtle-button" type="button">清空表单</button></div>
           <div id="siteAdapterList" class="site-adapter-list"></div>
-        </section>
-        <section class="settings-card settings-sync-card" aria-label="设置同步">
+        </section></div></details>
+<details class="wb-settings-group"><summary data-wb-label="data">同步与数据</summary><div class="wb-tool-content">        <section data-settings-card="sync" class="settings-card settings-sync-card" aria-label="设置同步">
           <div class="settings-card-heading"><div><p class="eyebrow">SYNC</p><h3>可选设置同步</h3></div><span class="settings-card-hint">不上传图片</span></div>
           <label class="sync-option"><input id="syncSettings" type="checkbox" /><span><strong>使用 Chrome 同步设置</strong><small>仅同步扫描规则、站点适配器和偏好，不同步图片、缓存或历史记录。</small></span></label>
           <button id="saveSyncSettings" class="subtle-button" type="button">保存同步设置</button>
-        </section>
-        <section class="settings-card" aria-label="外观与快捷键">
-          <div class="settings-card-heading"><div><p class="eyebrow">APPEARANCE</p><h3 id="appearanceTitle">外观与快捷键</h3></div><span class="settings-card-hint">本地设置</span></div>
-          <label class="settings-field"><span id="themeModeLabel">主题</span><select id="themeMode" aria-label="主题"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
-          <label class="sync-option"><input id="compactMode" type="checkbox" /><span><strong id="compactModeLabel">紧凑模式</strong><small id="compactModeHint">减少间距，在窄侧栏显示更多图片。</small></span></label>
-          <div class="settings-inline-actions"><button id="openShortcuts" class="subtle-button" type="button">配置快捷键</button><span id="shortcutStatus" class="settings-field-hint"></span></div>
-        </section>
-        <section class="settings-card" aria-label="扫描配置迁移">
+        </section>        <section data-settings-card="migration" class="settings-card" aria-label="扫描配置迁移">
           <div class="settings-card-heading"><div><p class="eyebrow">PORTABILITY</p><h3>扫描配置迁移</h3></div><span class="settings-card-hint">JSON</span></div>
           <p class="settings-migration-note">导出或导入扫描规则、站点适配器和下载偏好，不包含图片、缓存、集合或历史记录。</p>
           <div class="settings-inline-actions"><button id="exportScanConfig" class="subtle-button" type="button">导出扫描配置</button><button id="importScanConfig" class="subtle-button" type="button">导入扫描配置</button></div>
           <input id="importScanConfigFile" type="file" accept="application/json,.json" hidden />
-        </section>
+        </section></div></details>
+        <details class="wb-settings-group"><summary data-wb-label="storage">存储与清理</summary><div class="wb-tool-content"><div id="storageStats" class="storage-stats">正在读取本地存储…</div>
         <div class="settings-actions"><button id="clearLibrary" class="subtle-button danger" type="button">清空素材库</button><button id="resetSettings" class="subtle-button" type="button">重置设置</button></div>
-        <p class="settings-note">清空素材库会删除图片、收藏、标签和集合，但不会影响当前网页。</p>
+        <p class="settings-note">清空素材库会删除图片、收藏、标签和集合，但不会影响当前网页。</p></div></details>
+      </section>
+      <section id="workbenchDownload" class="wb-download-footer" aria-label="下载">
+        <div id="downloadProgress" class="download-progress" hidden>
+          <div class="progress-heading">
+            <span id="progressLabel">准备下载</span>
+            <strong id="progressValue">0%</strong>
+          </div>
+          <div class="progress-track"><span id="progressBar"></span></div>
+          <div class="progress-detail">
+            <span id="progressDetail">等待任务开始</span>
+            <div class="progress-actions">
+              <button id="cancelButton" class="cancel-button" type="button" hidden>取消任务</button>
+              <button id="retryButton" class="retry-button" type="button" hidden>重试失败项 <span id="retryCount">0</span></button>
+            </div>
+          </div>
+          <div id="progressMetrics" class="progress-metrics" aria-live="polite"></div>
+        </div>
+        <div id="workbenchDownloadBar"><button id="downloadButton" type="button" class="primary-button" disabled>下载当前结果</button></div>
+        <details class="wb-download-settings"><summary id="workbenchDownloadSettingsLabel">下载设置</summary>
+      <section class="download-panel wb-settings-panel">
+        <div class="download-caption">
+          <div class="download-context"><p id="downloadEyebrow" class="eyebrow">EXPORT SELECTION</p><label class="save-option"><input id="saveAs" type="checkbox" /><span>下载时选择保存位置</span><span class="help" title="ZIP 下载或单张下载时会打开 Chrome 的保存对话框">?</span></label></div>
+          <span class="download-caption-note">支持普通文件与 ZIP</span>
+        </div>
+
+        <div class="download-options">
+          <div class="download-options-content">
+        <div class="zip-options">
+          <div class="download-settings">
+            <label><span>ZIP 分组</span><select id="zipLayout" aria-label="ZIP 文件夹分组方式">
+              <option value="flat">不分组</option>
+              <option value="domain">按网站</option>
+              <option value="format">按格式</option>
+              <option value="domain-format">按网站 / 格式</option>
+              <option value="page">按页面</option>
+              <option value="date">按日期</option>
+              <option value="domain-page">按网站 / 页面</option>
+              <option value="domain-date">按网站 / 日期</option>
+            </select></label>
+            <label class="date-folder-setting"><input id="dateFolder" type="checkbox" /><span>按日期建目录</span></label>
+          </div>
+        </div>
+        <details class="download-advanced">
+          <summary><span id="downloadAdvancedLabel">高级设置与批量管理</span><span class="details-chevron" aria-hidden="true">⌄</span></summary>
+          <div class="download-advanced-content">
+            <div class="download-settings">
+              <label><span>文件冲突</span><select id="conflictAction" aria-label="文件冲突处理方式">
+                <option value="uniquify">自动重命名</option>
+                <option value="overwrite">覆盖已有文件</option>
+                <option value="prompt">每次询问</option>
+              </select></label>
+              <label class="filename-setting"><span>文件名模板</span><input id="filenameTemplate" type="text" value="{name}" placeholder="{name}" title="支持 {name}、{filename}、{domain}、{format}、{width}、{height}、{date}" aria-label="文件名模板" /></label>
+            </div>
+            <div class="utility-actions">
+              <button id="exportJson" type="button">导出 JSON</button>
+              <button id="exportCsv" type="button">导出 CSV</button>
+              <button id="exportMarkdown" type="button">导出 Markdown</button>
+              <button id="exportHtml" type="button">导出 HTML</button>
+              <button id="exportContactSheet" type="button">导出联系表</button>
+            </div>
+            <div class="page-batch-actions">
+              <button id="pageFavoriteSelected" class="subtle-button" type="button" disabled>收藏选中</button>
+              <button id="pageTagSelected" class="subtle-button" type="button" disabled>给选中加标签</button>
+              <button id="pageArchiveSelected" class="subtle-button" type="button" disabled>归档选中</button>
+            </div>
+            <div class="download-utility-actions"><button id="copyFilteredUrls" class="subtle-button" type="button" disabled>复制当前结果 URL</button></div>
+            <p class="download-note">ZIP 会将当前选中的图片合并为一个文件，适合批量保存。</p>
+          </div>
+        </details>
+          </div>
+        </div>
+      </section>
+        </details>
       </section>
       <div id="previewModal" class="preview-modal" hidden role="dialog" aria-modal="true" aria-labelledby="previewTitle">
         <div class="preview-backdrop" data-close-preview></div>
@@ -503,9 +519,9 @@
             </div>
             <p id="previewMeta" class="preview-meta"></p>
             <div class="preview-actions"><button id="copyImageUrl" class="secondary-button" type="button">复制原图地址</button><button id="openImageUrl" class="primary-button" type="button">在新标签页打开</button></div>
-            <section id="previewDetails" class="preview-details" aria-label="图片详情"><dl id="previewDetailsList"></dl><div id="previewCandidates" class="preview-candidates"></div></section>
-          </div>
-          <div class="preview-footer"><div class="preview-detail-actions"><button id="previewCopyCandidates" class="secondary-button" type="button">复制所有地址</button><button id="previewOpenSource" class="secondary-button" type="button">打开来源页面</button><button id="previewDownload" class="primary-button" type="button">下载图片</button><button id="previewEditTags" class="secondary-button" type="button">编辑标签</button><select id="previewCollectionSelect" aria-label="修改集合"></select></div></div>
+            <details class="wb-preview-details"><summary data-wb-label="mediaDetails">地址、标签与集合</summary><section id="previewDetails" class="preview-details" aria-label="图片详情"><dl id="previewDetailsList"></dl><div id="previewCandidates" class="preview-candidates"></div></section>
+          </details></div>
+          <div class="preview-footer"><div class="preview-detail-actions"><button id="previewCopyCandidates" class="secondary-button" type="button">复制所有地址</button><button id="previewOpenSource" class="secondary-button" type="button">打开来源页面</button><button id="previewFavorite" class="secondary-button" type="button" data-wb-label="favorite">收藏</button><button id="previewDownload" class="primary-button" type="button">下载图片</button><button id="previewEditTags" class="secondary-button" type="button">编辑标签</button><select id="previewCollectionSelect" aria-label="修改集合"></select></div></div>
         </div>
       </div>
       <div id="batchActionModal" class="batch-action-modal" hidden role="dialog" aria-modal="true" aria-labelledby="batchActionTitle" aria-describedby="batchActionDescription">
@@ -523,6 +539,9 @@
     </main>
     <script src="library.js"></script>
     <script src="media-core.js"></script>
+    <script src="workbench-core.js"></script>
+    <script src="workbench.js"></script>
     <script src="popup.js"></script>
+    <script src="popup-workbench.js"></script>
   </body>
 </html>

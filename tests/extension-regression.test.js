@@ -146,11 +146,11 @@ test('the 2.8.0 smart-collection UI and persistence contracts are wired', () => 
 });
 
 test('the 2.9.0 focused-workspace UI contracts are wired', () => {
-  for (const id of ['filterPanel', 'filterActiveCount', 'resultsTitle', 'selectionToolsLabel', 'downloadOptionsLabel']) {
+  for (const id of ['filterPanel', 'filterActiveCount', 'resultsTitle', 'selectionToolsLabel', 'workbenchDownloadSettingsLabel']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /<details id="filterPanel" class="filter-panel"/);
-  assert.match(html, /<details class="download-options">/);
+  assert.match(html, /<details class="wb-download-settings">/);
   assert.match(html, /class="icon-button scan-action"/);
   for (const marker of ['function updateFilterSummary', 'activeFilters', 'allImagesFilter', 'resultsTitle', 'downloadOptions']) {
     assert.match(popup, new RegExp(marker));
@@ -499,7 +499,7 @@ test('incomplete metadata is visible and retryable', () => {
   assert.match(popup, /function updateMetadataNotice\(\)/);
   assert.match(popup, /async function retryMissingMetadata\(\)/);
   assert.match(popup, /on\(els\.retryMetadata, 'click', \(\) => retryMissingMetadata\(\)\)/);
-  assert.match(popup, /function render\(\) \{\n  updateMetadataNotice\(\);/);
+  assert.match(popup, /function render\(\) \{\n  const savedFocus = rememberResourceFocus\(els.grid\);\n  updateMetadataNotice\(\);/);
   assert.match(popup, /const missing = state\.images\.filter\(\(image\) => !image\.size && !image\.mime\)/);
   assert.match(popup, /scanMetadataSkipped/);
   assert.match(popup, /metadataRetryAction/);
@@ -512,7 +512,7 @@ test('the active multi-tab scope is visible in the top bar', () => {
   assert.match(popup, /function updateScopeIndicator\(\)/);
   assert.match(popup, /els\.scopeIndicator\.hidden = !multiTab/);
   assert.match(popup, /on\(els\.scopeIndicator, 'click'/);
-  assert.match(popup, /function render\(\) \{\n  updateMetadataNotice\(\);\n  updateScopeIndicator\(\);/);
+  assert.match(popup, /function render\(\) \{\n  const savedFocus = rememberResourceFocus\(els.grid\);\n  updateMetadataNotice\(\);\n  updateScopeIndicator\(\);/);
   assert.match(popup, /scopeSelectedShort/);
   assert.match(popup, /scopeWindowShort/);
   assert.match(read('popup.css'), /\.scope-indicator\[hidden\] \{ display: none; \}/);
@@ -537,15 +537,15 @@ test('the first screen puts the results before secondary setup panels', () => {
   // no first-screen space because the grid absorbs the remainder either way.
   assert.ok(html.indexOf('id="multiPagePanel"') > html.indexOf('</nav>'), 'multi-page panel must follow the view switcher');
   assert.ok(html.indexOf('id="multiPagePanel"') < html.indexOf('class="results-section"'), 'multi-page panel must precede the results');
-  assert.ok(html.indexOf('id="multiPagePanel"') < html.indexOf('class="download-panel"'), 'multi-page panel must precede the download panel');
+  assert.ok(html.indexOf('id="multiPagePanel"') < html.indexOf('id="workbenchDownload"'), 'multi-page panel must precede the download panel');
   // search, sort, and selection tools share the results heading row
   const heading = html.slice(html.indexOf('class="results-heading"'), html.indexOf('id="imageGrid"'));
   for (const id of ['resultsTitle', 'resultCount', 'searchInput', 'sortSelect', 'selectionToolsLabel']) {
     assert.ok(heading.includes(`id="${id}"`), `${id} must live in the results heading`);
   }
   // the grid absorbs the leftover height instead of being capped to a viewport fraction
-  assert.match(css, /\.app-shell \{[^}]*height: 100vh/);
-  assert.match(css, /\.results-section > \.image-grid \{[^}]*max-height: none/);
+  assert.match(css, /\.app-shell \{[^}]*height: 100dvh/);
+  assert.match(css, /#libraryView \.image-grid \{[^}]*max-height: none/);
 });
 
 test('platform original-URL upgrade is wired for X/Twitter size variants', () => {
@@ -704,39 +704,17 @@ test('text scale follows the active tab zoom without scaling the whole panel', (
   assert.doesNotMatch(read('popup.css'), /body \{[^}]*zoom:/s);
 });
 
-test('narrow viewports keep heading controls grouped and status feedback visible', () => {
-  const css = read('popup.css');
-
-  // The 3.4.0 global rules sit after the original 390px media query, so the
-  // narrow-viewport fixes must be the final layer or they get overridden.
-  assert.ok(css.indexOf('narrow-viewport refinements') > css.indexOf('.app-shell { box-sizing: border-box'),
-    'narrow-viewport block must come after the 3.4.0 global rules');
-
-  // A zero-height flex break splits the heading into a title group and a
-  // controls group, so search/sort/selection tools stay together on one row.
-  assert.match(css, /@media \(max-width: 600px\) \{\s*\.results-heading \{/);
-  assert.match(css, /\.results-heading::before \{[^}]*flex: 0 0 100%[^}]*order: 5/s);
-  assert.match(css, /\.results-heading > \.search-box \{[^}]*order: 6/s);
-  assert.match(css, /\.results-heading > \.sort-control \{[^}]*order: 7/s);
-  assert.match(css, /\.results-heading > \.selection-tools \{[^}]*order: 8/s);
-
-  // Icon-only tabs, a three-column grid, and a state-coloured status dot.
-  assert.match(css, /\.view-tab \.view-tab-text \{ display: none; \}/);
-  assert.match(css, /\.image-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}/);
-  assert.match(css, /\.scan-status\[data-scan-state="complete"\] \{ background: #2e9e63; \}/);
-  assert.match(css, /\.scan-status\[data-scan-state="failed"\] \{ background: #d64545; \}/);
-
-  // The rescan button collapses to its icon instead of stacking two glyphs.
-  assert.match(css, /\.scan-action-label \{ display: none; \}/);
-
-  // Every status update keeps the dot's state attribute in sync, and the
-  // search hint shortens on narrow panels (including after a panel resize).
+test('workbench layout shares responsive grids and keeps navigation discoverable', () => {
+  assert.match(css, /--wb-thumb-min: calc\(128px \* var\(--browser-text-scale, 1\)\)/);
+  assert.match(css, /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, var\(--wb-thumb-min\)\), 1fr\)\)/);
+  assert.match(css, /\.view-tab \.view-tab-text \{ display: inline; white-space: normal;/);
+  assert.match(css, /\.results-heading::before \{[^}]*order: 5/s);
   assert.match(popup, /function setScanStatusText/);
   assert.match(popup, /els\.scanStatus\.dataset\.scanState = scanState/);
-  assert.doesNotMatch(popup, /els\.scanStatus\.textContent =/);
-  assert.match(popup, /function updateSearchPlaceholder/);
-  assert.match(popup, /window\.innerWidth <= 390 \? t\('searchPageShort'\) : t\('searchPage'\)/);
-  assert.match(popup, /window\.addEventListener\('resize', \(\) => \{ updateSearchPlaceholder\(\); \}\)/);
+  const presentation = read('popup-workbench.js');
+  assert.match(presentation, /navigation.setAttribute\('role', 'tablist'\)/);
+  assert.match(presentation, /'ArrowLeft', 'ArrowRight', 'Home', 'End'/);
+  assert.match(presentation, /restoreResourceFocus/);
 });
 
 test('first-run path surfaces scanning early and keeps advanced actions secondary', () => {
@@ -750,17 +728,14 @@ test('first-run path surfaces scanning early and keeps advanced actions secondar
   assert.ok(popup.indexOf('await refreshTabList();', popup.indexOf('async function init()')) === -1,
     'init must not await the tab list before scanning; scanPage refreshes it');
 
-  // Progressive disclosure: secondary views stay hidden until they have content.
+  // All five destinations remain discoverable even on an empty installation.
   assert.match(popup, /function updateViewTabsAvailability/);
-  assert.match(popup, /VIEWS_REVEALED_STORAGE_KEY/);
-  for (const id of ['libraryViewButton', 'historyViewButton', 'taskViewButton']) {
-    assert.match(popup, new RegExp(`els\\.${id}\\.hidden = true`), `${id} must be hideable`);
-  }
-
-  // Download-all is a direct path from filtered results without selecting first.
-  assert.match(html, /id="downloadAllButton"[^>]*type="button" disabled/);
-  assert.match(popup, /on\(els\.downloadAll, 'click', \(\) => downloadImages\(state\.filtered\.slice\(\), false\)\)/);
-  assert.match(popup, /els\.downloadAll\.disabled = state\.filtered\.length === 0/);
+  assert.match(popup, /button.hidden = false/);
+  // A single shared primary action resolves scope at click time in both views.
+  assert.match(html, /id="workbenchDownloadBar"/);
+  assert.match(html, /id="downloadButton"[^>]*disabled/);
+  assert.doesNotMatch(html, /id="(?:downloadAllButton|zipButton|libraryZipSelected)"/);
+  assert.match(read('popup-workbench.js'), /downloadImages\(currentDownloadScope\(\).targets, state.downloadFormat === 'zip'\)/);
 
   // One-time guidance and a deeper advanced block.
   assert.match(html, /id="onboardingHint"[^>]*hidden/);
@@ -779,7 +754,7 @@ test('first-run path surfaces scanning early and keeps advanced actions secondar
 test('preview dialog keeps metadata scrollable and action buttons reachable', () => {
   // The media area stays fixed while metadata scrolls, so a long signed URL
   // cannot push the bottom action row outside the dialog.
-  assert.match(html, /<div class="preview-body">[\s\S]*<div class="preview-toolbar">[\s\S]*<section id="previewDetails"[\s\S]*<\/section>\s*<\/div>\s*<div class="preview-footer">/);
+  assert.match(html, /<div class="preview-body">[\s\S]*<div class="preview-toolbar">[\s\S]*<section id="previewDetails"[\s\S]*<\/section>\s*<\/details><\/div>\s*<div class="preview-footer">/);
   for (const id of ['previewCopyCandidates', 'previewOpenSource', 'previewDownload', 'previewEditTags', 'previewCollectionSelect']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }

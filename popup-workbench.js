@@ -1,0 +1,266 @@
+/* Presentation integration for the five views. Uses the existing actions/data layer. */
+let workbenchBar;
+let previewReturnFocus = null;
+let previewReturnResource = null;
+const viewScrollPositions = new Map();
+const gridControls = [];
+let workbenchInitialized = false;
+
+function currentDownloadScope() {
+  return state.view === 'library'
+    ? WorkbenchCore.resolveScope([...state.libraryRecords.values()], state.libraryResults, state.librarySelected, 'url')
+    : WorkbenchCore.resolveScope(state.images, state.filtered, state.selected, 'id');
+}
+
+function initWorkbench() {
+  if (workbenchInitialized) return;
+  workbenchInitialized = true;
+  const navigation = document.querySelector('.view-switcher');
+  navigation.setAttribute('role', 'tablist');
+  const tabs = [...navigation.querySelectorAll('.view-tab')];
+  const views = ['page', 'library', 'history', 'tasks', 'settings'];
+  tabs.forEach((tab, index) => {
+    const panel = document.getElementById(views[index] === 'tasks' ? 'taskView' : views[index] + 'View');
+    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id); tab.tabIndex = index ? -1 : 0;
+    panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
+  });
+  navigation.addEventListener('keydown', (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    switchView(views[next]); tabs[next].focus();
+  });
+  const host = document.querySelector('#workbenchDownloadBar');
+  workbenchBar = WorkbenchUI.downloadBar(host, {
+    download: () => { state.hasSubmittedDownload = true; updateWorkbench(); return downloadImages(currentDownloadScope().targets, state.downloadFormat === 'zip'); },
+    mode: (mode) => { state.downloadFormat = mode; updateWorkbench(); },
+    keep: () => {
+      const library = state.view === 'library';
+      const keys = new Set((library ? state.libraryResults : state.filtered).map((item) => library ? item.url : item.id));
+      const selection = library ? state.librarySelected : state.selected;
+      for (const key of selection) if (!keys.has(key)) selection.delete(key);
+      library ? renderLibrary() : render();
+    },
+    clear: () => { if (state.view === 'library') clearLibrarySelection(); else { state.selected.clear(); render(); } },
+    tasks: () => switchView('tasks')
+  });
+  document.querySelectorAll('[data-grid-control]').forEach((host) => {
+    const label = document.createElement('label'); label.className = 'wb-grid-size';
+    const text = document.createElement('span'); text.dataset.wbLabel = 'grid';
+    const select = document.createElement('select'); select.dataset.wbAria = 'grid';
+    for (const size of ['small', 'standard', 'large']) {
+      const option = document.createElement('option'); option.value = size; option.dataset.wbLabel = size; select.append(option);
+    }
+    select.addEventListener('change', () => {
+      state.gridSize = WorkbenchCore.normalizeGridSize(select.value);
+      void safeStorageSet({ gridSize: state.gridSize }); updateWorkbench();
+    });
+    label.append(text, select); host.append(label); gridControls.push(select);
+  });
+  for (const [id, name] of [['pageViewButton', 'page'], ['libraryViewButton', 'library'], ['historyViewButton', 'history'], ['taskViewButton', 'tasks'], ['settingsViewButton', 'settings']]) {
+    document.querySelector(`#${id} .view-tab-icon`)?.replaceChildren(WorkbenchUI.icon(name));
+  }
+  document.querySelector('#refreshButton > span')?.replaceChildren(WorkbenchUI.icon('refresh'));
+  document.querySelectorAll('.search-box > span').forEach((span) => { if (span.textContent.trim() === '⌕') span.replaceChildren(WorkbenchUI.icon('search')); });
+  document.querySelector('#closePreview')?.replaceChildren(WorkbenchUI.icon('close'));
+  const previewDetails = document.querySelector('#previewDetails');
+  previewDetails.append(document.querySelector('.preview-actions'));
+  for (const id of ['previewCopyCandidates', 'previewOpenSource', 'previewEditTags', 'previewCollectionSelect']) previewDetails.append(document.getElementById(id));
+  document.querySelector('#previewFavorite').addEventListener('click', async () => {
+    if (state.preview) { await toggleFavorite(state.preview); updatePreviewFavorite(); }
+  });
+  document.querySelector('#openPageFilters').addEventListener('click', () => {
+    els.filterPanel.open = !els.filterPanel.open;
+    if (els.filterPanel.open) els.filterPanel.scrollIntoView({ block: 'nearest' });
+    updateWorkbench();
+  });
+  document.querySelector('#taskFilters').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-task-filter]');
+    if (!button) return;
+    state.taskFilter = button.dataset.taskFilter; renderTasks();
+  });
+  document.querySelector('#clearLibraryViewFilters').addEventListener('click', clearLibraryViewFilters);
+  // Cards use the same compact selection/metadata design in both views.
+  const batch = document.createElement('details'); batch.className = 'wb-tool-panel wb-batch-panel';
+  const summary = document.createElement('summary'); summary.dataset.wbLabel = 'batchTools'; batch.append(summary);
+  const content = document.createElement('div'); content.className = 'wb-tool-content';
+  els.libraryBatchToolbar.after(batch); content.append(els.libraryBatchToolbar); batch.append(content);
+  document.querySelector('.selection-tools-content').append(document.querySelector('.page-batch-actions'));
+  const pageTools = document.createElement('details'); pageTools.className = 'wb-tool-panel';
+  const pageSummary = document.createElement('summary'); pageSummary.dataset.wbLabel = 'exports'; pageTools.append(pageSummary);
+  const pageContent = document.createElement('div'); pageContent.className = 'wb-tool-content';
+  pageContent.append(document.querySelector('.utility-actions'), document.querySelector('.download-utility-actions'));
+  pageTools.append(pageContent); els.pageView.append(pageTools);
+  document.querySelectorAll('[data-settings-card="rules"], [data-settings-card="sites"]').forEach((card) => {
+    const hint = document.createElement('p'); hint.className = 'wb-help'; hint.dataset.wbLabel = 'saveRules'; card.append(hint);
+  });
+  const appearanceHint = document.createElement('p'); appearanceHint.className = 'wb-help'; appearanceHint.dataset.wbLabel = 'instant';
+  document.querySelector('[data-settings-card="appearance"]').append(appearanceHint);
+  updateWorkbench();
+}
+
+function clearLibraryViewFilters() {
+  state.libraryScope = 'all'; state.librarySearch = ''; state.libraryCollection = ''; state.librarySmartCollection = '';
+  state.libraryDuplicateScope = 'all'; state.libraryFormat = 'all'; state.libraryMinWidth = ''; state.libraryMaxWidth = '';
+  state.libraryMinHeight = ''; state.libraryMaxHeight = ''; state.libraryMinSize = ''; state.libraryMaxSize = '';
+  for (const [id, value] of Object.entries({ libraryMinWidth: '', libraryMaxWidth: '', libraryMinHeight: '', libraryMaxHeight: '', libraryMinSize: '', libraryMaxSize: '', libraryMinAspectRange: '0.25', libraryMaxAspectRange: '5' })) document.getElementById(id).value = value;
+  els.libraryMinSizeRange.value = els.libraryMinSizeRange.min;
+  els.libraryMaxSizeRange.value = els.libraryMaxSizeRange.max;
+  syncLibraryMetricRange('size', null, false);
+  syncLibraryMetricRange('aspect', null, false);
+  refreshLibraryData();
+}
+
+function updateWorkbench() {
+  if (!workbenchBar) return;
+  const language = state.language;
+  WorkbenchUI.translate(language);
+  els.resultsTitle.textContent = language === 'en' ? 'Captured media' : '采集结果';
+  els.multiPageTitle.textContent = WorkbenchUI.label(language, 'scope');
+  document.querySelector('#downloadAdvancedLabel').textContent = language === 'en' ? 'Advanced naming' : '高级命名设置';
+  document.documentElement.dataset.gridSize = WorkbenchCore.normalizeGridSize(state.gridSize);
+  gridControls.forEach((select) => { select.value = WorkbenchCore.normalizeGridSize(state.gridSize); });
+  const library = state.view === 'library';
+  const hasTasks = Boolean(state.hasSubmittedDownload || state.taskRecords.length);
+  workbenchBar.update(currentDownloadScope(), language, state.downloadFormat || 'files', Boolean(state.downloadSubmitting), hasTasks);
+  document.querySelector('#workbenchDownload').hidden = !['page', 'library'].includes(state.view);
+  document.querySelector('#workbenchDownload').setAttribute('aria-label', t('downloadOptions'));
+  document.querySelector('#workbenchDownloadSettingsLabel').textContent = WorkbenchUI.label(language, 'downloadSettings');
+  const openFilter = document.querySelector('#openPageFilters');
+  openFilter.setAttribute('aria-expanded', String(els.filterPanel.open));
+  openFilter.setAttribute('aria-controls', 'filterPanel');
+  document.querySelector('.wb-batch-panel').hidden = state.librarySelected.size === 0 && state.libraryResults.length === 0;
+  Object.assign(els.selectAll, WorkbenchCore.selectionState(state.filtered, state.selected, 'id'));
+  Object.assign(els.selectAllLibrary, WorkbenchCore.selectionState(state.libraryResults, state.librarySelected, 'url'));
+  const loadedLabel = (loaded, total) => `${WorkbenchUI.label(language, 'loaded')} ${Math.min(loaded, total)} / ${total}`;
+  document.querySelector('#pageLoadedCount').textContent = loadedLabel(state.pageRenderLimit, state.filtered.length);
+  document.querySelector('#libraryLoadedCount').textContent = loadedLabel(state.libraryRenderLimit, state.libraryResults.length);
+  document.querySelector('.app-shell').dataset.view = state.view;
+  document.querySelector('#taskFilters').setAttribute('aria-label', t('taskCenter'));
+  document.querySelectorAll('[data-task-filter]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.taskFilter === state.taskFilter)));
+  // Global identity is meaningful in every view; scanning actions only belong to Current.
+  const isPage = state.view === 'page';
+  const title = document.querySelector('#workspaceViewTitle');
+  if (title) { title.hidden = isPage; title.textContent = WorkbenchUI.label(language, state.view); }
+  document.querySelector('.topbar-identity').hidden = !isPage;
+  // Page-only export helpers are separate from settings shared by page/library.
+  document.querySelector('.download-note').hidden = true;
+  if (library && !state.libraryResults.length) {
+    const hasSaved = state.libraryRecords.size > 0;
+    document.querySelector('#libraryEmpty strong').textContent = WorkbenchUI.label(language, hasSaved ? 'libraryFiltered' : 'libraryEmpty');
+    document.querySelector('#libraryEmpty > span').textContent = WorkbenchUI.label(language, hasSaved ? 'libraryFilteredHint' : 'libraryEmptyHint');
+    document.querySelector('#clearLibraryViewFilters').hidden = !hasSaved;
+  }
+  updatePageFilterChips();
+  updatePreviewFavorite();
+}
+
+function updatePageFilterChips() {
+  const host = document.querySelector('#activeFilterChips');
+  const entries = [];
+  for (const axis of ['width', 'height', 'size']) {
+    const range = state.filterValues[axis];
+    if (range.min !== null || range.max !== null) entries.push([`${t(axis === 'size' ? 'fileSize' : axis)} ${range.min ?? 0}–${range.max ?? '∞'}${axis === 'size' ? ' KB' : ' px'}`, () => { state.filterValues[axis] = { min: null, max: null }; }]);
+  }
+  if (state.format !== 'all') entries.push([formatLabel(state.format), () => { state.format = 'all'; }]);
+  if (state.source !== 'all') entries.push([state.source, () => { state.source = 'all'; }]);
+  if (state.originalOnly) entries.push([t('originalOnly'), () => { state.originalOnly = false; els.originalOnly.checked = false; }]);
+  if (state.searchQuery) entries.push([state.searchQuery, () => { state.searchQuery = ''; els.searchInput.value = ''; }]);
+  if (state.aspectRatio !== 'all' || state.aspectRange.min > 0.25 || state.aspectRange.max < 5) entries.push([`${t('aspectRatio')} ${state.aspectRange.min}–${state.aspectRange.max}`, () => { state.aspectRatio = 'all'; state.aspectRange = { min: 0.25, max: 5 }; els.aspectRatio.value = 'all'; }]);
+  // Rebuild only when the labels change, so unrelated renders preserve keyboard focus.
+  const signature = JSON.stringify(entries.map(([text]) => text));
+  if (host.dataset.signature === signature) return;
+  host.dataset.signature = signature; host.replaceChildren();
+  for (const [text, reset] of entries) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'wb-filter-chip';
+    button.textContent = `${text} ×`; button.setAttribute('aria-label', `${t('clear')} ${text}`);
+    button.addEventListener('click', () => { reset(); applyFilters(); document.querySelector('#openPageFilters').focus(); }); host.append(button);
+  }
+  if (entries.length) {
+    const clear = document.createElement('button'); clear.type = 'button'; clear.className = 'text-button'; clear.textContent = WorkbenchUI.label(state.language, 'clearFilter');
+    clear.addEventListener('click', () => { clearAllFilters(); document.querySelector('#openPageFilters').focus(); }); host.append(clear);
+  }
+}
+
+function decorateResourceCard(card, image, library) {
+  card.classList.add('wb-resource-card'); card.dataset.resourceUrl = image.url;
+  card.classList.toggle('selected', library ? state.librarySelected.has(image.url) : state.selected.has(image.id));
+  const wrap = card.querySelector('.thumbnail-wrap');
+  wrap.tabIndex = 0; wrap.setAttribute('role', 'button');
+  wrap.setAttribute('aria-label', `${WorkbenchUI.label(state.language, 'preview')} ${fileName(image.url)}`);
+  wrap.addEventListener('click', (event) => { if (event.target === wrap) { event.stopPropagation(); openPreview(image); } });
+  wrap.addEventListener('keydown', (event) => { if (event.target !== wrap || !['Enter', ' '].includes(event.key)) return; event.preventDefault(); event.stopPropagation(); openPreview(image); });
+  const favorite = card.querySelector('.card-favorite, .library-favorite');
+  favorite?.replaceChildren(WorkbenchUI.icon('star'));
+  card.querySelector('.single-download, .library-card-actions button:last-child')?.replaceChildren(WorkbenchUI.icon('tasks'));
+  if (library) {
+    card.tabIndex = 0; card.setAttribute('role', 'group'); card.setAttribute('aria-label', fileName(image.url));
+    const toggle = (event) => {
+      if (event.target.closest('button, input, select, details, .thumbnail-wrap')) return;
+      if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+      event.preventDefault(); card.querySelector('input[type="checkbox"]').click();
+    };
+    card.addEventListener('click', toggle); card.addEventListener('keydown', toggle);
+    const editor = document.createElement('details'); editor.className = 'wb-card-edit';
+    const summary = document.createElement('summary'); summary.textContent = WorkbenchUI.label(state.language, 'mediaDetails'); editor.append(summary);
+    for (const node of [...card.children]) if (node.matches('.tag-list, .card-collection, .tag-editor')) editor.append(node);
+    card.append(editor);
+  }
+}
+
+function resourceControlKey(node, card) {
+  if (node === card) return 'card';
+  if (node.matches('.tag-chip')) return 'tag:' + node.textContent;
+  for (const [selector, key] of [
+    ['.card-check, .library-card-check', 'selection'], ['.thumbnail-wrap', 'preview'],
+    ['.card-favorite, .library-favorite', 'favorite'], ['.single-download, .library-card-actions button:last-child', 'download'],
+    ['.card-collection', 'collection'], ['.tag-editor input', 'tag-input'], ['.tag-editor button', 'tag-add'], ['.wb-card-edit > summary', 'details']
+  ]) if (node.matches(selector)) return key;
+  return 'card';
+}
+
+function rememberResourceFocus(grid) {
+  const active = document.activeElement;
+  const card = active?.closest('.wb-resource-card');
+  const editors = [...grid.querySelectorAll('.wb-resource-card')].map((node) => {
+    const details = node.querySelector('.wb-card-edit');
+    const input = node.querySelector('.tag-editor input');
+    return { url: node.dataset.resourceUrl, open: details?.open, draft: input?.value || '', start: input?.selectionStart, end: input?.selectionEnd };
+  });
+  const focus = card && grid.contains(card) ? { url: card.dataset.resourceUrl, key: resourceControlKey(active, card) } : null;
+  return { editors, focus };
+}
+function restoreResourceFocus(grid, saved) {
+  if (!saved) return;
+  const cards = new Map([...grid.querySelectorAll('.wb-resource-card')].map((node) => [node.dataset.resourceUrl, node]));
+  for (const editor of saved.editors) {
+    const card = cards.get(editor.url); const details = card?.querySelector('.wb-card-edit'); const input = card?.querySelector('.tag-editor input');
+    if (details) details.open = Boolean(editor.open);
+    if (input) { input.value = editor.draft; if (editor.start !== null && editor.start !== undefined) input.setSelectionRange(editor.start, editor.end); }
+  }
+  if (!saved.focus) return;
+  const card = cards.get(saved.focus.url);
+  const target = saved.focus.key === 'card' ? card : [...(card?.querySelectorAll('input, button, select, [tabindex], summary') || [])].find((node) => resourceControlKey(node, card) === saved.focus.key);
+  (target || card || grid.closest('section')?.querySelector('input, button'))?.focus({ preventScroll: true });
+}
+function trapPreviewFocus(event) {
+  const focusable = [...els.previewModal.querySelectorAll('button, input, select, summary, video[controls], [tabindex="0"]')].filter((node) => !node.disabled && node.getClientRects().length);
+  const first = focusable[0]; const last = focusable.at(-1);
+  if (!first) return;
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+function updatePreviewFavorite() {
+  if (!state.preview) return;
+  const button = document.querySelector('#previewFavorite');
+  const favorite = state.libraryRecords.get(state.preview.url)?.favorite;
+  button.textContent = t(favorite ? 'removeFavorite' : 'favoriteImage');
+  button.setAttribute('aria-pressed', String(Boolean(favorite)));
+}
+
+function appendHistoryDate(host, timestamp, previous) {
+  const date = timestamp ? new Date(timestamp).toLocaleDateString(state.language === 'en' ? 'en-US' : 'zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }) : t('unknownTime');
+  if (date !== previous) { const heading = document.createElement('h3'); heading.className = 'wb-history-date'; heading.textContent = date; host.append(heading); }
+  return date;
+}

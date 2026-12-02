@@ -94,6 +94,12 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 
 流媒体支持范围：点播 HLS（TS 或 fMP4）与单时段静态 DASH 的 SegmentTemplate/SegmentTimeline/SegmentList。独立音视频轨通过 fMP4 无损合并；AES-128 支持密钥轮换及字节范围请求。任意分片缺失会使任务失败，不会保存截断文件。直播、DRM、动态或多时段 DASH、SegmentBase，以及初始化信息发生变化的流暂不支持。
 
+### 图库工作台（当前开发版本）
+
+五个视图始终可见。当前页与素材库共享整齐网格、三档缩略图大小和底部下载操作；缩略图大小仅保存在本机。筛选条件可单独移除，扫描配置与结果筛选分开呈现。素材库将精确筛选、重复分析、集合与数据管理分组收纳，选中项的标签与归档操作集中管理。任务可按状态查看，历史按日期分组，设置按使用频率分组。
+
+预览优先展示媒体、切换、缩放、收藏和下载，地址、标签与集合可展开查看。使用 Tab 操作控件，导航支持左右方向键、Home/End，Escape 关闭预览并恢复焦点。保留中英文、深色与紧凑模式；自动主题会跟随系统切换。
+
 ### 安装方式
 
 当前项目未发布到 Chrome Web Store，需要通过 Chrome 的“加载已解压的扩展程序”安装。
@@ -168,12 +174,12 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 
 #### 选择和下载
 
-- 点击图片卡片可以选择或取消选择图片。
+- 点击复选框或卡片信息区选择图片；点击缩略图打开预览。
 - 点击“全选当前结果”可以选择当前筛选结果中的全部图片。
 - 点击图片卡片右下角的下载按钮，可以只下载这一张图片。
-- 点击“全部下载”，无需选择即可直接下载当前筛选结果中的全部图片。
-- 点击“下载选中”，会分别下载选中的图片。
-- 点击“下载 ZIP”，会将选中的图片合并为一个 ZIP 文件；文件名模板与冲突策略位于下载设置下的“高级设置与批量管理”中。
+- 底部统一下载栏在未勾选时下载当前筛选结果；勾选后下载全部选中项，按钮明确显示范围和数量。
+- 在“文件 / ZIP”中切换保存方式，下载设置可配置保存位置、ZIP 分组与高级命名。
+- 筛选不会取消选择；被筛选隐藏的选中项仍包含在下载中，下载栏会显示其数量，可点击“仅保留当前结果”或“清除选择”。
 - 下载面板会显示当前任务进度；部分图片失败时，可以点击“重试失败项”。
 - ZIP 分组可以选择不分组、按网站、按格式或按网站/格式。
 - 下载任务进行中可以取消排队、图片读取、ZIP 压缩或下载任务。
@@ -410,6 +416,10 @@ download_image/
 ├── manifest.json       # Chrome Manifest V3 配置、权限和扩展入口
 ├── popup.html          # 侧边栏页面结构（兼容 popup 命名）
 ├── popup.css           # 侧边栏 UI 样式、布局和交互状态
+├── popup-workbench.js  # 五视图交互与共享控件集成
+├── workbench-core.js   # 可独立测试的选择范围与任务筛选
+├── workbench.js        # 共享图库控件与 SVG 图标
+├── docs/               # 已确认方案与实施记录
 ├── popup.js            # 图片扫描、筛选、分类、选择和下载请求
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
 ├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
@@ -465,6 +475,10 @@ scripts/package-extension.sh
 ```
 
 默认生成 `dist/image-collector-<version>.zip`，并**自动解压同步**到 `dist/image-collector-<version>/`。该目录可直接用于 Chrome 的“加载已解压的扩展程序”，无需手动解压；每次代码修复后重新运行脚本即可更新目录，再在 `chrome://extensions` 点击扩展的“重新加载”。压缩包只包含扩展运行所需文件，可用于发布。
+
+#### 图库工作台浏览器验收
+
+运行 `node scripts/verify-workbench-browser.cjs` 可在独立临时 Chromium 配置中加载扩展，使用本地合成媒体检查扫描、文件/ZIP 下载、素材库和多视图响应式布局。需有可用的 Playwright 与 Chromium，可用 `PLAYWRIGHT_MODULE`、`CHROMIUM_EXECUTABLE` 指定现有安装。脚本输出截图和下载文件所在的临时目录，结束后清理测试配置，不访问日常浏览器配置。
 
 ### 在 GitHub 上发布
 
@@ -596,6 +610,12 @@ Image Collector is an open-source Chrome extension built with Chrome Manifest V3
 
 Streaming scope: HLS VOD (TS or fMP4) and single-period static DASH using SegmentTemplate, SegmentTimeline, or SegmentList. Separate audio/video tracks are losslessly muxed as fMP4; AES-128 key rotation and byte ranges are supported. Missing segments fail the task instead of saving a truncated file. Live, DRM, dynamic or multi-period DASH, SegmentBase, and changing initialization segments are unsupported.
 
+### Gallery workbench (current development version)
+
+All five views remain discoverable. Current and Library share an aligned grid, three locally saved thumbnail sizes, and a bottom download bar with explicit selection scope. Advanced filters, duplicate analysis, collection management and batch tools are grouped. Tasks have status filters, history is grouped by date, and settings are organized by frequency of use.
+
+Preview keeps media, navigation, zoom, favorite and download controls prominent; expand details for addresses, tags and collections. Tab navigates controls; arrow keys and Home/End switch navigation tabs; Escape closes preview and restores focus. Chinese/English, dark/compact modes and system theme changes remain supported.
+
 ### Installation
 
 This project is distributed as an unpacked Chrome extension rather than through the Chrome Web Store.
@@ -667,12 +687,12 @@ Duplicate results are filtered automatically. Same-origin images use a small pix
 
 #### Select and download images
 
-- Click an image card to select or deselect it.
+- Click a checkbox or the card metadata to select it; click the thumbnail to preview it.
 - Click **Select all current results** to select every visible result.
 - Click the download button on an image card to download only that image.
-- Click **Download all** to download every filtered result without selecting first.
-- Click **Download selected** to download selected images individually.
-- Click **Download ZIP** to combine selected images into one ZIP archive; the filename template and conflict policy live under **Advanced settings & batch actions** inside the download settings.
+- The shared bottom download bar downloads filtered results when nothing is selected, or all selected resources when a selection exists. Its button states the range and count.
+- Switch between **Files / ZIP** and use **Download settings** for save location, ZIP folders and advanced naming.
+- Filters preserve selection, including hidden resources. The bar shows the hidden count and offers **Keep visible only** and **Clear selection**.
 - The download panel shows task progress. If some images fail, click **Retry failed items** to retry them with the same download mode.
 - ZIP grouping can be flat, by hostname, by format, or by hostname and format.
 - Queued, active image reading, ZIP compression, and download tasks can be cancelled.
@@ -917,6 +937,10 @@ download_image/
 ├── manifest.json       # Manifest V3 configuration, permissions, and entry points
 ├── popup.html          # Side panel page structure (kept with the popup filename)
 ├── popup.css           # Side panel layout, styling, and interaction states
+├── popup-workbench.js  # Five-view presentation integration
+├── workbench-core.js   # Pure selection and task helpers
+├── workbench.js        # Shared gallery controls and SVG icons
+├── docs/               # Approved implementation plans
 ├── popup.js            # Scanning, filtering, categorization, selection, and messages
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
 ├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
@@ -972,6 +996,10 @@ scripts/package-extension.sh
 ```
 
 The script writes `dist/image-collector-<version>.zip` and **automatically syncs the extracted files** to `dist/image-collector-<version>/`. Load that directory directly with Chrome's **Load unpacked** — no manual extraction needed. After each code fix, rerun the script and click **Reload** on the extension in `chrome://extensions`. The archive contains only runtime files and is suitable for distribution.
+
+#### Workbench browser verification
+
+`node scripts/verify-workbench-browser.cjs` loads the unpacked extension in an isolated temporary Chromium profile, serves synthetic media locally, exercises real scanning/downloads/IndexedDB, and checks responsive view layouts. It requires an available Playwright module and Chromium executable; select existing installations with `PLAYWRIGHT_MODULE` and `CHROMIUM_EXECUTABLE`. Screenshots and test downloads are written to the reported temporary artifact directory; the profile is removed after the run. This command does not interact with your normal browser profile.
 
 ### Publish on GitHub
 

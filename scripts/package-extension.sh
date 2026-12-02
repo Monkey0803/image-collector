@@ -14,6 +14,9 @@ required_files=(
   popup.html
   popup.css
   popup.js
+  popup-workbench.js
+  workbench-core.js
+  workbench.js
   library.js
   media-core.js
   dash-core.js
