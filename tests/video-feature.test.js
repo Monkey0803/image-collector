@@ -23,7 +23,7 @@ test('manifest grants passive webRequest observation and ships video modules', (
 });
 
 test('service worker loads and wires the video pipeline', () => {
-  assert.match(worker, /importScripts\('library\.js', 'media-core\.js', 'video-core\.js', 'video-sniffer\.js'\)/);
+  assert.match(worker, /importScripts\('library\.js', 'media-core\.js', 'dash-core\.js', 'video-core\.js', 'mp4-mux\.js', 'video-sniffer\.js'\)/);
   assert.match(worker, /chrome\.webRequest\.onBeforeRequest\.addListener/);
   assert.match(worker, /chrome\.webRequest\.onResponseStarted\.addListener/);
   assert.match(worker, /'responseHeaders'/);
@@ -45,11 +45,11 @@ test('video context menu downloads progressive and manifest media', () => {
 
 test('stream downloader assembles segments and refuses DRM', () => {
   assert.match(sniffer, /async function downloadStreamJob/);
-  assert.match(sniffer, /parsed\.encryption === 'unsupported'/);
+  assert.match(sniffer, /track\.encryption === 'unsupported'/);
   assert.match(sniffer, /videoDrmUnsupported/);
   assert.match(sniffer, /crypto\.subtle\.importKey/);
   assert.match(sniffer, /decryptAes128/);
-  assert.match(sniffer, /parsed\.map\?\.uri/);
+  assert.match(sniffer, /map\?\.uri/);
   assert.match(sniffer, /MAX_STREAM_BYTES/);
   assert.match(sniffer, /chrome\.downloads\.download/);
 });

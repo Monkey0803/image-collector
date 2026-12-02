@@ -5133,7 +5133,7 @@ Object.assign(TRANSLATIONS.zh, {
   sniffPlatformOther: '其它网站', sniffPlatformWeibo: '微博', sniffPlatformInstagram: 'Instagram', sniffPlatformTwitter: 'X / Twitter', sniffPlatformFacebook: 'Facebook', sniffKindManifest: '流媒体', sniffKindDirect: '直链', sniffKindUnknown: '媒体',
   sniffLoading: '正在读取嗅探结果…', sniffDownloadStarted: '视频下载已开始', sniffDownloadFailed: '视频下载失败',
   videoSettings: '视频下载', videoSniffSetting: '启用视频嗅探', videoSniffSettingHint: '监听页面的视频请求并在“视频嗅探”面板中列出，支持微博、Instagram、X/Twitter 与 Facebook。',
-  videoScopeHint: 'DRM 加密视频无法下载；流媒体会下载并合并分片后保存。'
+  videoScopeHint: '支持点播 HLS 与单时段静态 DASH，独立音视频轨合并需 fMP4。直播、DRM 与多时段 DASH 暂不支持。'
 });
 Object.assign(TRANSLATIONS.en, {
   previousImage: 'Previous image', nextImage: 'Next image', previewPosition: '{current} / {total}', copyFilteredUrls: 'Copy result URLs', noUrlsToCopy: 'There are no image URLs to copy', urlsCopied: 'Copied {count} image URL(s)',
@@ -5146,7 +5146,7 @@ Object.assign(TRANSLATIONS.en, {
   sniffPlatformOther: 'Other site', sniffPlatformWeibo: 'Weibo', sniffPlatformInstagram: 'Instagram', sniffPlatformTwitter: 'X / Twitter', sniffPlatformFacebook: 'Facebook', sniffKindManifest: 'Stream', sniffKindDirect: 'Direct', sniffKindUnknown: 'Media',
   sniffLoading: 'Loading sniffed results…', sniffDownloadStarted: 'Video download started', sniffDownloadFailed: 'Video download failed',
   videoSettings: 'Video download', videoSniffSetting: 'Enable video sniffing', videoSniffSettingHint: 'Observe page video requests and list them in the Video sniffing panel, covering Weibo, Instagram, X/Twitter and Facebook.',
-  videoScopeHint: 'DRM-protected videos cannot be downloaded; streams are downloaded and merged from their segments.'
+  videoScopeHint: 'Supports HLS VOD and single-period static DASH; separate audio/video tracks require fMP4. Live, DRM and multi-period DASH are unsupported.'
 });
 Object.assign(TRANSLATIONS.zh, {
   pageFavoriteSelected: '收藏选中', pageTagSelected: '给选中加标签', pageArchiveSelected: '归档选中', selectPageImages: '请先选择当前页面图片', pageFavoriteDone: '已收藏 {count} 张图片', pageTagPrompt: '请输入要添加的标签', pageTagDone: '已为 {count} 张图片添加标签', pageArchivePrompt: '请输入要归档到的集合序号', pageArchiveDone: '已将 {count} 张图片归档', pageBatchFailed: '当前页面批量操作失败'

@@ -16,6 +16,8 @@ required_files=(
   popup.js
   library.js
   media-core.js
+  dash-core.js
+  mp4-mux.js
   video-core.js
   video-sniffer.js
   x-media-core.js

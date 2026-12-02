@@ -1,4 +1,4 @@
-importScripts('library.js', 'media-core.js', 'video-core.js', 'video-sniffer.js');
+importScripts('library.js', 'media-core.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
 
 const MIME_EXTENSIONS = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
@@ -56,7 +56,7 @@ const WORKER_TRANSLATIONS = {
     taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
     downloadFailed: '下载失败', readFailed: '读取失败', queueFailed: '下载任务失败',
     loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应',
-    downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '大部分分片下载失败，视频未生成', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭'
+    downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '视频分片下载失败，未生成不完整文件', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭', videoLiveUnsupported: '暂不支持保存未结束的直播视频', videoChangedInit: '视频初始化信息发生变化，暂不支持合并', videoSeparateTracksUnsupported: '独立音视频轨合并仅支持 fMP4 格式', videoInvalidStream: '视频数据不完整或格式异常，未生成文件', videoStreamLimit: '视频超过大小或分片数量限制', videoRangeUnsupported: '服务器未正确返回所需视频分片范围'
   },
   en: {
     scan: 'Scan current page', downloadImage: 'Download this image', favoriteImage: 'Favorite this image',
@@ -67,7 +67,7 @@ const WORKER_TRANSLATIONS = {
     taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
     downloadFailed: 'Download failed', readFailed: 'Read failed', queueFailed: 'Download task failed',
     loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond',
-    downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'Most segments failed; no video was produced', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled'
+    downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'A segment failed; no incomplete video was saved', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled', videoLiveUnsupported: 'Live or unfinished streams cannot be saved as complete videos', videoChangedInit: 'Changing initialization segments are not supported', videoSeparateTracksUnsupported: 'Separate audio/video tracks require fMP4', videoInvalidStream: 'Invalid or incomplete media; no file was saved', videoStreamLimit: 'Video exceeds size or segment count limits', videoRangeUnsupported: 'Server did not return the requested video byte range'
   }
 };
 
@@ -612,7 +612,8 @@ function isVideoMediaRecord(image) {
 }
 
 async function downloadVideoByFetch(image, saveAs, settings, job) {
-  const fetched = await readImageWithFallback(image, { controllers: job?.controllers || new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
+  const fetched = await readImageWithFallback(image, job || { controllers: new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
+  if (fetched.contentType?.startsWith('image/')) throw new Error(`Unexpected video content type: ${fetched.contentType}`);
   const mime = fetched.contentType && fetched.contentType !== 'application/octet-stream'
     ? fetched.contentType : 'video/mp4';
   const dataUrl = `data:${mime};base64,${toBase64(fetched.data)}`;
@@ -630,12 +631,7 @@ async function downloadFileWithFallback(image, saveAs, settings, job) {
   // data URL; a direct chrome.downloads.download() loses the Referer and gets
   // an HTML hotlink-error page saved as .html (see video download bug).
   if (isVideoMediaRecord(image)) {
-    try {
-      return await downloadVideoByFetch(image, saveAs, settings, job);
-    } catch (videoError) {
-      // Fall through to the raw URL path as a last resort.
-      console.warn('video fetch download failed, falling back to direct URL', videoError);
-    }
+    return downloadVideoByFetch(image, saveAs, settings, job);
   }
   let lastError = null;
   for (const url of imageCandidates(image)) {
@@ -662,6 +658,7 @@ async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs 
   let lastError = null;
   for (const url of imageCandidates(image)) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
       const controller = new AbortController();
       let timedOut = false;
       const timeoutId = setTimeout(() => {

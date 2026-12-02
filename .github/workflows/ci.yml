@@ -24,8 +24,13 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      - name: Verify tests, JavaScript syntax, and packaging
-        run: bash scripts/verify.sh
+      - name: Install media validation tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+
+      - name: Verify tests, decoded media, JavaScript syntax, and packaging
+        run: REQUIRE_MEDIA_TOOLS=1 bash scripts/verify.sh
 
       - name: Packaged manifest matches the source manifest
         run: |

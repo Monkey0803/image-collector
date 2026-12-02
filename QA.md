@@ -1,5 +1,35 @@
 # Image Collector 3.7.0 验收清单
 
+## 完整视频下载与流媒体合并验收（2026-12-02）
+
+### 完整直链下载
+
+- 从现有 Chrome 的 X 嗅探面板点击直链下载，得到 6,162,015 字节文件，H.264 576×1024 + AAC，时长 69.961723 秒；FFmpeg 对全部音视频数据解码无错误。
+- 浏览器下载文件与重新请求原始视频的 SHA-256 相同：`c33a8934d660fca0fe95e6d4c6855ee97604031a8ea35c12e883bd9e2b74dd09`。
+- 视频读取失败不再回退到可能返回 HTML 的原始地址；真实响应中途取消后不会重试或提交下载。
+
+### 流媒体合并
+
+在真实 Chrome 中重新加载扩展，访问 `node scripts/serve-media-qa.js` 提供的合成媒体页面，经结果卡片分别下载：
+
+| 输入 | 输出字节数 | 时长 | 验证结果 |
+| --- | ---: | ---: | --- |
+| HLS fMP4，独立视频与音频 | 124,083 | 4.242774 秒 | H.264 + AAC，全文件解码通过 |
+| 单时段静态 DASH，独立视频与音频 | 124,071 | 4.200000 秒 | H.264 + AAC，全文件解码通过 |
+| HLS MPEG-TS，音视频复用分片 | 133,480 | 4.221333 秒 | H.264 + AAC，全文件解码通过 |
+
+- 三个浏览器落盘文件均与同一完整 Worker 管线生成的输出 SHA-256 相同。
+- 另外使用已观测的真实 X 视频和音频子清单构造主清单，经过实际 HTTP 读取与 Worker 合并，得到 279,187 字节、7.217386 秒的 H.264 566×360 + AAC 文件；整文件解码通过。此项使用构造的主清单，不代表已验证 X 提供的所有主清单。
+- 本机验证副本位于 `/tmp/image-collector-stream-qa/`。当前 Chrome 配置将 data URL 下载保存为“下载”系列文件名；验证副本保留明确的 `.mp4` / `.ts` 名称，并按文件字节而非显示名称校验。
+- 合并器重写 track/tfhd/trex/sidx 的轨道 ID，保持分片相对寻址和媒体样本数据；修复了独立音轨丢失和轨道 ID 冲突导致的错误时长。
+
+### 回归与支持边界
+
+- `REQUIRE_MEDIA_TOOLS=1 bash scripts/verify.sh`：160 项测试通过，同时完成运行时代码语法、打包 ZIP 完整性和空白检查。CI 安装 FFmpeg 并强制运行真实媒体解码。
+- 行为回归覆盖：分片缺失禁止保存部分文件、AES-128 密钥轮换与 METHOD=NONE、显式/隐式字节范围、重定向后的相对地址、下载响应体中途取消及控制器回收、HTML 错误响应、直播/DRM/服务器忽略 Range 时失败且不生成文件。
+- 支持点播 HLS TS/fMP4，以及 SegmentTemplate、SegmentTimeline、SegmentList 形式的单时段静态 DASH；独立轨道合并限 fMP4。直播、DRM、动态/多时段 DASH、SegmentBase、初始化切换与非相对寻址的 MP4 分片明确拒绝。
+- 合成夹具无用户媒体，生成命令和使用方法见 `tests/fixtures/video/README.md`。解析及复用规则参考 [RFC 8216](https://datatracker.ietf.org/doc/html/rfc8216) 和 [W3C ISO BMFF Byte Stream Format](https://www.w3.org/TR/mse-byte-stream-format-isobmff/)。
+
 ## 共享媒体逻辑重构验收（2026-12-02）
 
 - `media-core.js` 统一候选地址顺序、媒体格式、视频记录判定、Instagram CDN 和音轨过滤规则；扫描、预览与下载复用，页面与素材库卡片继续使用同一个缩略图组件。

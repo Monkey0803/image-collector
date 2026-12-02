@@ -92,6 +92,8 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 - 视频卡片使用 `<video>` 加载首帧作为静态封面，无需播放即可预览画面；清单地址或防盗链拦截时回退为「▶ 视频」标识
 - 视频下载会带上来源页 Referer 获取真实媒体再保存，避免防盗链站点把视频错存成 `.html` 错误页；普通图片仍走直接下载
 
+流媒体支持范围：点播 HLS（TS 或 fMP4）与单时段静态 DASH 的 SegmentTemplate/SegmentTimeline/SegmentList。独立音视频轨通过 fMP4 无损合并；AES-128 支持密钥轮换及字节范围请求。任意分片缺失会使任务失败，不会保存截断文件。直播、DRM、动态或多时段 DASH、SegmentBase，以及初始化信息发生变化的流暂不支持。
+
 ### 安装方式
 
 当前项目未发布到 Chrome Web Store，需要通过 Chrome 的“加载已解压的扩展程序”安装。
@@ -411,6 +413,8 @@ download_image/
 ├── popup.js            # 图片扫描、筛选、分类、选择和下载请求
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
 ├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
+├── dash-core.js        # 静态 DASH 清单、时间线和轨道解析
+├── mp4-mux.js          # fMP4 音视频轨道无损复用与轨道 ID 重映射
 ├── service-worker.js   # 后台下载任务和 ZIP 文件生成
 ├── video-core.js       # 视频平台识别、HLS/DASH 清单解析纯逻辑
 ├── video-sniffer.js    # 网络请求嗅探与流媒体分片下载服务
@@ -445,6 +449,8 @@ download_image/
 本项目不依赖构建工具或第三方 npm 包，修改文件后可以直接在 Chrome 扩展管理页重新加载。
 
 媒体候选地址、格式和类型判定统一维护在 `media-core.js`，供侧边栏、后台与注入扫描器复用；页面卡片和素材库卡片共用缩略图创建与加载组件。新增规则优先扩展共享模块，并为纯逻辑或调用边界补充行为测试。
+
+完整媒体验证需安装 FFmpeg/ffprobe，执行 `REQUIRE_MEDIA_TOOLS=1 bash scripts/verify.sh`。可用 `node scripts/serve-media-qa.js` 启动合成媒体夹具页面，在真实 Chrome 中下载 HLS 与 DASH；夹具生成方式见 `tests/fixtures/video/README.md`。CI 会安装解码工具并强制检查输出音视频轨、时长与完整解码。
 
 提交代码前可以运行：
 
@@ -587,6 +593,8 @@ Image Collector is an open-source Chrome extension built with Chrome Manifest V3
 - An always-visible Video quick filter with a count sits in the results heading for one-click video-only view; videos are excluded from image-dimension probe failure notices
 - Video cards load their first frame through a `<video>` element as a static poster, so the frame is visible without playing; manifests and hotlink-blocked sources fall back to a Video badge
 - Video downloads carry the source page Referer and save the real media, preventing hotlink-protected sites from saving an `.html` error page; ordinary images keep the direct download path
+
+Streaming scope: HLS VOD (TS or fMP4) and single-period static DASH using SegmentTemplate, SegmentTimeline, or SegmentList. Separate audio/video tracks are losslessly muxed as fMP4; AES-128 key rotation and byte ranges are supported. Missing segments fail the task instead of saving a truncated file. Live, DRM, dynamic or multi-period DASH, SegmentBase, and changing initialization segments are unsupported.
 
 ### Installation
 
@@ -912,6 +920,8 @@ download_image/
 ├── popup.js            # Scanning, filtering, categorization, selection, and messages
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
 ├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
+├── dash-core.js        # Static DASH manifest, timeline, and track parsing
+├── mp4-mux.js          # Lossless fMP4 track muxing and track ID remapping
 ├── service-worker.js   # Background downloads and ZIP generation
 ├── video-core.js       # Pure logic for platform detection and HLS/DASH parsing
 ├── video-sniffer.js    # Network request sniffing and stream segment downloads
@@ -946,6 +956,8 @@ download_image/
 The project has no build step and no third-party npm dependencies. After editing a file, reload the extension from the Chrome extensions page.
 
 Media candidates, formats, and type rules live in `media-core.js`, shared by the side panel, worker, and injected scanner. Page and library cards use the same thumbnail creation and loading components. Extend shared rules and cover their behavior or integration boundaries when adding support.
+
+Install FFmpeg/ffprobe and run `REQUIRE_MEDIA_TOOLS=1 bash scripts/verify.sh` for full media validation. `node scripts/serve-media-qa.js` serves synthetic HLS/DASH fixtures for real Chrome downloads; see `tests/fixtures/video/README.md` for generation instructions. CI installs the tools and requires audio/video tracks, duration checks, and complete decoding.
 
 Before committing changes, run:
 

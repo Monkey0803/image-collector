@@ -11,10 +11,11 @@
 (function (root, factory) {
   'use strict';
   const mediaCore = typeof module === 'object' && module.exports ? require('./media-core.js') : root.MediaCore;
-  const api = factory(mediaCore);
+  const dashCore = typeof module === 'object' && module.exports ? require('./dash-core.js') : root.DashCore;
+  const api = factory(mediaCore, dashCore);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.VideoCore = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (mediaCore) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (mediaCore, dashCore) {
   'use strict';
 
   // Streaming / progressive media extensions recognised as video candidates.
@@ -180,18 +181,24 @@
       return { type: 'unknown', error: 'not an m3u8 playlist', segments: [], encryption: 'none', duration: 0 };
     }
 
+    const audio = lines.filter((line) => line.startsWith('#EXT-X-MEDIA:'))
+      .map((line) => parseAttributes(line.slice('#EXT-X-MEDIA:'.length)))
+      .filter((attrs) => attrs.TYPE === 'AUDIO');
     const variants = [];
     for (let i = 0; i < lines.length; i += 1) {
       if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
       const attrs = parseAttributes(lines[i].slice('#EXT-X-STREAM-INF:'.length));
       const uri = lines[i + 1] && !lines[i + 1].startsWith('#') ? lines[i + 1] : '';
       if (!uri) continue;
+      const renditions = audio.filter((item) => item['GROUP-ID'] === attrs.AUDIO);
+      const rendition = renditions.find((item) => item.DEFAULT === 'YES') || renditions[0];
       variants.push({
         url: absoluteUrl(uri, baseUrl),
         bandwidth: Number(attrs.BANDWIDTH || attrs.AVERAGE_BANDWIDTH || 0) || 0,
         width: Number(attrs.RESOLUTION?.split('x')[0]) || 0,
         height: Number(attrs.RESOLUTION?.split('x')[1]) || 0,
-        codecs: attrs.CODECS || ''
+        codecs: attrs.CODECS || '',
+        audioUrl: rendition?.URI ? absoluteUrl(rendition.URI, baseUrl) : ''
       });
     }
     if (variants.length) {
@@ -205,6 +212,17 @@
     let duration = 0;
     let sequence = 0;
     let encryption = 'none';
+    let pendingDuration = null;
+    let pendingRange = null;
+    let previousRange = null;
+    let error = '';
+    const rangeOf = (value, previous, uri) => {
+      const match = /^(\d+)(?:@(\d+))?$/.exec(value);
+      if (!match || Number(match[1]) <= 0) throw new Error('invalid byte range');
+      const offset = match[2] === undefined ? (previous?.url === uri ? previous.offset + previous.length : NaN) : Number(match[2]);
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('missing byte range offset');
+      return { offset, length: Number(match[1]) };
+    };
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
       if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
@@ -214,10 +232,9 @@
         const method = String(attrs.METHOD || '').toUpperCase();
         if (!method || method === 'NONE') {
           key = null;
-          encryption = 'none';
-        } else if (method === 'AES-128') {
+        } else if (method === 'AES-128' && (!attrs.KEYFORMAT || attrs.KEYFORMAT === 'identity')) {
           key = { method, uri: attrs.URI ? absoluteUrl(attrs.URI, baseUrl) : '', iv: attrs.IV || '' };
-          encryption = 'aes-128';
+          if (encryption !== 'unsupported') encryption = 'aes-128';
         } else {
           // SAMPLE-AES / SAMPLE-AES-CTR and DRM (Widevine, FairPlay, PlayReady)
           // cannot be assembled into a plain file by an extension.
@@ -226,58 +243,39 @@
         }
       } else if (line.startsWith('#EXT-X-MAP:')) {
         const attrs = parseAttributes(line.slice('#EXT-X-MAP:'.length));
-        if (attrs.URI) map = { uri: absoluteUrl(attrs.URI, baseUrl), byterange: attrs.BYTERANGE || '' };
+        if (attrs.URI) {
+          map = { uri: absoluteUrl(attrs.URI, baseUrl), byterange: attrs.BYTERANGE || '', key: key ? { ...key } : null };
+          try { if (attrs.BYTERANGE) map.range = rangeOf(attrs.BYTERANGE, null, map.uri); } catch (e) { error = e.message; }
+          if (key && !key.iv) error = 'encrypted initialization requires an explicit IV';
+        }
       } else if (line.startsWith('#EXTINF:')) {
-        const next = lines[i + 1];
-        if (!next || next.startsWith('#')) continue;
-        duration += Number((line.split(':')[1] || '').split(',')[0]) || 0;
-        const segment = { url: absoluteUrl(next, baseUrl), sequence: sequence + segments.length };
-        if (key) segment.key = { ...key };
+        pendingDuration = Number((line.split(':')[1] || '').split(',')[0]);
+        if (!Number.isFinite(pendingDuration) || pendingDuration < 0) error = 'invalid segment duration';
+      } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
+        pendingRange = line.slice('#EXT-X-BYTERANGE:'.length);
+      } else if (line === '#EXT-X-DISCONTINUITY' || line === '#EXT-X-GAP') {
+        error = 'unsupported discontinuous or missing segments';
+      } else if (!line.startsWith('#') && pendingDuration !== null) {
+        const segment = { url: absoluteUrl(line, baseUrl), sequence: sequence + segments.length,
+          duration: pendingDuration, key: key ? { ...key } : null, map: map ? { ...map } : null };
+        try {
+          if (pendingRange) segment.range = rangeOf(pendingRange, previousRange, segment.url);
+        } catch (e) { error = e.message; }
+        previousRange = segment.range ? { ...segment.range, url: segment.url } : null;
+        duration += pendingDuration;
         segments.push(segment);
+        if (segments.length > 20000) { error = 'too many segments'; break; }
+        pendingDuration = null;
+        pendingRange = null;
       }
     }
-    return { type: 'media', segments, key, map, encryption, duration, sequence };
+    if (pendingDuration !== null) error = 'missing segment URI';
+    return { type: 'media', segments, key, map, encryption, duration, sequence, error,
+      complete: lines.includes('#EXT-X-ENDLIST') };
   }
 
-  /** Parse a DASH MPD into a flat list of segment URLs (SegmentTemplate/SegmentList/BasedOn). */
   function parseMpd(text, baseUrl) {
-    const raw = String(text || '');
-    if (!/<mpd[\s>]/i.test(raw)) return { type: 'unknown', error: 'not an MPD manifest', segments: [], encryption: 'none', duration: 0 };
-    const segments = [];
-    // SegmentList: <Initialization sourceURL> + <SegmentURL media>
-    for (const match of raw.matchAll(/<SegmentURL\b[^>]*\bmedia="([^"]+)"/gi)) {
-      segments.push(absoluteUrl(match[1], baseUrl));
-    }
-    if (!segments.length) {
-      // SegmentTemplate: <SegmentTemplate media="...$Number$.m4s" startNumber="1" />
-      const templateMatch = raw.match(/<SegmentTemplate\b([^>]*)>/i);
-      if (templateMatch) {
-        const attrs = parseAttributes(templateMatch[1]);
-        const media = attrs.MEDIA || '';
-        const start = Number(attrs.STARTNUMBER || 1) || 1;
-        const countMatch = raw.match(/<S\b[^>]*\bd="([^"]+)"/i);
-        const timescale = Number((raw.match(/<SegmentTemplate\b[^>]*\btimescale="(\d+)"/i) || [])[1]) || 1;
-        const duration = Number((raw.match(/<SegmentTemplate\b[^>]*\bduration="(\d+)"/i) || [])[1]) || 0;
-        let count = 0;
-        if (countMatch) count = Math.max(1, Math.ceil((Number(countMatch[1]) || 0) / timescale / (duration / timescale || 1)));
-        if (!count) {
-          const total = Number((raw.match(/<S\b[^>]*\bd="(\d+)"/gi) || []).length);
-          count = total || 1;
-        }
-        for (let n = start; n < start + Math.min(count, 20000); n += 1) {
-          const url = media.replace(/\$Number\$/gi, String(n)).replace(/\$Bandwidth\$/gi, attrs.BANDWIDTH || '');
-          if (url && !/\$/.test(url)) segments.push(absoluteUrl(url, baseUrl));
-        }
-      }
-    }
-    const initMatch = raw.match(/<Initialization\b[^>]*\bsourceURL="([^"]+)"/i);
-    const map = initMatch ? { uri: absoluteUrl(initMatch[1], baseUrl) } : null;
-    const isEncrypted = /<ContentProtection\b/i.test(raw) || /cenc:default_KID/i.test(raw);
-    return {
-      type: 'mpd', segments, map,
-      encryption: isEncrypted ? 'unsupported' : 'none',
-      duration: 0
-    };
+    return dashCore.parseMpd(text, baseUrl);
   }
 
   function parsePlaylist(text, url, contentType) {

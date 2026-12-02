@@ -91,7 +91,7 @@ test('parseHls flags DRM and SAMPLE-AES as unsupported', () => {
   assert.equal(parsed.encryption, 'unsupported');
 });
 
-test('parseMpd expands SegmentTemplate and detects content protection', () => {
+test('parseMpd detects content protection before attempting to download segments', () => {
   const text = [
     '<?xml version="1.0"?>',
     '<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">',
@@ -103,8 +103,6 @@ test('parseMpd expands SegmentTemplate and detects content protection', () => {
   ].join('');
   const parsed = VideoCore.parseMpd(text, 'https://cdn.example.com/dash/manifest.mpd');
   assert.equal(parsed.type, 'mpd');
-  assert.ok(parsed.segments.length >= 1);
-  assert.equal(parsed.segments[0], 'https://cdn.example.com/dash/chunk-1.m4s');
   assert.equal(parsed.encryption, 'unsupported');
 });
 

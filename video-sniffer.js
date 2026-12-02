@@ -183,43 +183,43 @@ async function decryptAes128(bytes, keyBytes, ivHex, sequence) {
   return new Uint8Array(decrypted);
 }
 
-async function fetchBytes(url, pageUrl, job) {
+// Keep the abort controller alive through response-body reads, not just headers.
+async function requestMedia(url, pageUrl, job, maxBytes, range, text = false) {
+  if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
   await prepareImageRequest({ url, frameUrl: pageUrl });
-  const response = await fetchWithTimeout(url, { credentials: 'omit', redirect: 'follow' }, 20000);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const total = Number(response.headers.get('content-length')) || 0;
-  if (total > MAX_STREAM_BYTES) throw new Error('Stream exceeds size limit');
-  if (job) {
-    const controller = new AbortController();
-    job.controllers?.add(controller);
-  }
-  const reader = response.body?.getReader;
-  if (!reader) return new Uint8Array(await response.arrayBuffer());
-  const streamReader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
+  const controller = new AbortController();
+  job.controllers.add(controller);
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    while (true) {
-      const { done, value } = await streamReader.read();
-      if (done) break;
-      size += value?.byteLength || 0;
-      if (size > MAX_STREAM_BYTES) throw new Error('Stream exceeds size limit');
-      if (value?.byteLength) chunks.push(value);
+    const headers = range ? { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {};
+    const response = await fetch(url, { credentials: 'omit', redirect: 'follow', signal: controller.signal, headers });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (range) {
+      const expected = `bytes ${range.offset}-${range.offset + range.length - 1}/`;
+      if (response.status !== 206 || !(response.headers.get('content-range') || '').startsWith(expected)) throw new Error('Server did not honor the requested byte range');
     }
+    const mime = response.headers.get('content-type') || '';
+    if (!text && /^(?:text\/|application\/(?:json|xml))/i.test(mime)) throw new Error(`Unexpected content type: ${mime}`);
+    const declared = Number(response.headers.get('content-length')) || 0;
+    if (declared > maxBytes) throw new Error('Stream exceeds size limit');
+    const bytes = await readResponseBytes(response, maxBytes);
+    if (range && bytes.length !== range.length) throw new Error('Truncated byte range');
+    if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
+    return text ? { text: new TextDecoder().decode(bytes), url: response.url || url } : bytes;
   } finally {
-    streamReader.releaseLock();
+    clearTimeout(timer);
+    job.controllers.delete(controller);
   }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
-  return out;
 }
 
-async function fetchText(url, pageUrl) {
-  await prepareImageRequest({ url, frameUrl: pageUrl });
-  const response = await fetchWithTimeout(url, { credentials: 'omit', redirect: 'follow' }, 15000);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.text();
+async function fetchBytes(url, pageUrl, job, budget, range) {
+  const bytes = await requestMedia(url, pageUrl, job, MAX_STREAM_BYTES - budget.used, range);
+  budget.used += bytes.length;
+  return bytes;
+}
+
+async function fetchText(url, pageUrl, job) {
+  return requestMedia(url, pageUrl, job, 2 * 1024 * 1024, null, true);
 }
 
 function joinChunks(chunks) {
@@ -235,96 +235,116 @@ function joinChunks(chunks) {
   return out;
 }
 
-/**
- * Download an HLS/DASH stream, remuxing segments into a single media file.
- * DRM-protected and AES-encrypted-with-sample streams are refused explicitly.
- */
+/** Download every selected track before saving; never emit a partial file. */
 async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
   const language = settings.language || 'zh';
   const job = getJob(jobId);
   const pageUrl = String(media?.pageUrl || '');
   const originalUrl = String(media?.url || '');
-  await waitForResume(job);
-  sendProgress(jobId, { phase: 'starting', completed: 0, total: 1, failed: 0, percent: 0, detail: workerText(language, 'videoPreparing') });
-
-  let manifestUrl = originalUrl;
-  let contentType = String(media?.contentType || '');
-  let parsed = VideoCore.parsePlaylist(await fetchText(manifestUrl, pageUrl), manifestUrl, contentType);
-
-  // Master playlist: resolve the best variant and parse its media playlist.
-  if (parsed.type === 'master') {
-    if (!parsed.best?.url) throw new Error(workerText(language, 'videoNoVariant'));
-    manifestUrl = parsed.best.url;
-    parsed = VideoCore.parsePlaylist(await fetchText(manifestUrl, pageUrl), manifestUrl, 'application/vnd.apple.mpegurl');
-  }
-  if (parsed.error || !parsed.segments?.length) {
-    throw new Error(workerText(language, parsed.error === 'unsupported manifest' ? 'videoUnsupported' : 'videoNoSegments'));
-  }
-  if (parsed.encryption === 'unsupported') {
-    // DRM / SAMPLE-AES cannot be assembled into a plain file in a browser extension.
-    return finishJob(jobId, {
-      ok: false, started: 0, failed: [{ url: originalUrl, error: workerText(language, 'videoDrmUnsupported'), code: 'drm-unsupported', stage: 'parse' }],
-      error: workerText(language, 'videoDrmUnsupported'), errorCode: 'drm-unsupported'
-    });
-  }
-
-  const segments = parsed.segments.slice(0, MAX_STREAM_SEGMENTS);
-  const chunks = [];
-  if (parsed.map?.uri) chunks.push(await fetchBytes(parsed.map.uri, pageUrl, job));
-
-  let aesKeyBytes = null;
-  if (parsed.encryption === 'aes-128' && parsed.key?.uri) {
-    const keyBytes = await fetchBytes(parsed.key.uri, pageUrl, job);
-    if (keyBytes.byteLength !== 16) throw new Error(workerText(language, 'videoBadKey'));
-    aesKeyBytes = keyBytes;
-  }
-
   const failed = [];
-  let completed = 0;
-  for (const segment of segments) {
+  const budget = { used: 0 };
+  let manifestUrl = originalUrl;
+  const finish = async (result) => {
+    const done = finishJob(jobId, result);
+    await saveDownloadRecord('video', [{ url: originalUrl }], done, jobId, language);
+    return done;
+  };
+  const fail = (message, code) => Object.assign(new Error(message), { code });
+  try {
     await waitForResume(job);
-    if (job.cancelled) throw new Error(workerText(language, 'cancelTask'));
-    sendProgress(jobId, {
-      phase: 'downloading', completed, total: segments.length, failed: failed.length,
-      percent: Math.round((completed / segments.length) * 100),
-      detail: workerText(language, 'videoSegment', { current: completed + 1, total: segments.length })
-    });
-    try {
-      let bytes = await fetchBytes(segment.url, pageUrl, job);
-      if (aesKeyBytes) bytes = await decryptAes128(bytes, aesKeyBytes, segment.key?.iv || parsed.key?.iv || '', segment.sequence);
-      chunks.push(bytes);
-      completed += 1;
-    } catch (error) {
-      failed.push({ url: segment.url, error: readableError(error, workerText(language, 'videoSegmentFailed'), language), code: failureCode(error), stage: 'segment' });
+    sendProgress(jobId, { phase: 'starting', completed: 0, total: 1, failed: 0, percent: 0, detail: workerText(language, 'videoPreparing') });
+    const parseManifest = async (url, mime) => {
+      const response = await fetchText(url, pageUrl, job);
+      return VideoCore.parsePlaylist(response.text, response.url, mime);
+    };
+    let parsed = await parseManifest(manifestUrl, media.contentType);
+    let audioUrl = '';
+    for (let depth = 0; parsed.type === 'master'; depth += 1) {
+      if (depth >= 4 || !parsed.best?.url) throw fail(workerText(language, 'videoNoVariant'), 'stream-variant');
+      audioUrl = parsed.best.audioUrl || audioUrl;
+      manifestUrl = parsed.best.url;
+      parsed = await parseManifest(manifestUrl, 'application/vnd.apple.mpegurl');
     }
+    let tracks = parsed.tracks || [parsed];
+    if (audioUrl) {
+      const audio = await parseManifest(audioUrl, 'application/vnd.apple.mpegurl');
+      tracks = [...tracks, audio];
+    }
+    for (const track of tracks) {
+      if (track.encryption === 'unsupported') throw fail(workerText(language, 'videoDrmUnsupported'), 'drm-unsupported');
+      if (track.error) throw fail(workerText(language, 'videoUnsupported'), 'stream-unsupported');
+      if (!track.complete) throw fail(workerText(language, 'videoLiveUnsupported'), 'stream-live');
+      if (!track.segments?.length) throw fail(workerText(language, 'videoNoSegments'), 'stream-segments');
+    }
+    const total = tracks.reduce((sum, track) => sum + track.segments.length, 0);
+    if (total > MAX_STREAM_SEGMENTS) throw fail(workerText(language, 'videoStreamLimit'), 'stream-limit');
+    const keys = new Map();
+    const decrypt = async (bytes, key, sequence) => {
+      if (!key) return bytes;
+      if (key.method !== 'AES-128' || !key.uri) throw fail(workerText(language, 'videoDrmUnsupported'), 'drm-unsupported');
+      if (!keys.has(key.uri)) {
+        const value = await requestMedia(key.uri, pageUrl, job, 16);
+        if (value.length !== 16) throw fail(workerText(language, 'videoBadKey'), 'stream-key');
+        keys.set(key.uri, value);
+      }
+      if (key.iv && !/^0x[0-9a-f]{1,32}$/i.test(key.iv)) throw fail(workerText(language, 'videoBadKey'), 'stream-key');
+      const iv = key.iv ? '0x' + key.iv.slice(2).padStart(32, '0') : '';
+      return decryptAes128(bytes, keys.get(key.uri), iv, sequence);
+    };
+    const downloaded = [];
+    let completed = 0;
+    for (const track of tracks) {
+      const map = track.map || track.segments[0]?.map;
+      for (const segment of track.segments) {
+        if (segment.map && JSON.stringify(segment.map) !== JSON.stringify(map)) throw fail(workerText(language, 'videoChangedInit'), 'stream-unsupported');
+      }
+      const chunks = [];
+      let init = null;
+      if (map?.uri) init = await decrypt(await fetchBytes(map.uri, pageUrl, job, budget, map.range), map.key, 0);
+      for (const segment of track.segments) {
+        await waitForResume(job);
+        if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
+        sendProgress(jobId, { phase: 'downloading', completed, total, failed: 0, percent: Math.round(completed / total * 100),
+          detail: workerText(language, 'videoSegment', { current: completed + 1, total }) });
+        try {
+          let bytes;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try { bytes = await fetchBytes(segment.url, pageUrl, job, budget, segment.range); break; }
+            catch (error) { if (attempt || job.cancelled) throw error; }
+          }
+          chunks.push(await decrypt(bytes, segment.key, segment.sequence));
+          completed += 1;
+        } catch (error) {
+          failed.push({ url: segment.url, error: readableError(error, workerText(language, 'videoSegmentFailed'), language), code: failureCode(error), stage: 'segment' });
+          throw fail(workerText(language, 'videoSegmentsFailed'), 'stream-segments');
+        }
+      }
+      downloaded.push({ init, segments: chunks });
+    }
+    const isMp4 = downloaded.every((track) => track.init);
+    if (!isMp4 && downloaded.length !== 1) throw fail(workerText(language, 'videoSeparateTracksUnsupported'), 'stream-unsupported');
+    let bytes;
+    try { bytes = isMp4 ? Mp4Mux.mergeTracks(downloaded) : joinChunks(downloaded[0].segments); }
+    catch { throw fail(workerText(language, 'videoInvalidStream'), 'stream-format'); }
+    if (bytes.length > MAX_STREAM_BYTES) throw fail(workerText(language, 'videoStreamLimit'), 'stream-limit');
+    if (!isMp4 && (bytes.length % 188 || bytes.some((value, index) => index % 188 === 0 && value !== 0x47))) throw fail(workerText(language, 'videoInvalidStream'), 'stream-format');
+    if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
+    const mime = isMp4 ? 'video/mp4' : 'video/mp2t';
+    const filename = VideoCore.streamFileName(originalUrl, isMp4 ? 'mpd' : 'm3u8');
+    const downloadId = await chrome.downloads.download({ url: `data:${mime};base64,${toBase64(bytes)}`, filename,
+      saveAs: Boolean(saveAs), conflictAction: normalizeConflictAction(settings.conflictAction) });
+    job.downloadIds.add(downloadId);
+    if (job.cancelled) { await chrome.downloads.cancel(downloadId); throw new DOMException('Cancelled', 'AbortError'); }
+    sendProgress(jobId, { phase: 'complete', completed: total, total, failed: 0, percent: 100, detail: workerText(language, 'videoSubmitted') });
+    return finish({ ok: true, started: 1, failed: [], completedUrls: [originalUrl], filename, bytes: bytes.length });
+  } catch (error) {
+    const message = /size limit|exceeds ZIP/i.test(error.message || '') ? workerText(language, 'videoStreamLimit')
+      : /byte range/i.test(error.message || '') ? workerText(language, 'videoRangeUnsupported')
+      : readableError(error, workerText(language, 'videoSegmentsFailed'), language);
+    sendProgress(jobId, { phase: job.cancelled ? 'cancelled' : 'failed', failed: failed.length || 1, percent: 100, detail: message });
+    return finish({ ok: false, started: 0, failed, cancelled: job.cancelled, error: message,
+      errorCode: typeof error.code === 'string' ? error.code : failureCode(error) });
   }
-  if (!chunks.length || failed.length > segments.length / 2) {
-    return finishJob(jobId, {
-      ok: false, started: 0, failed,
-      error: workerText(language, 'videoSegmentsFailed'), errorCode: 'stream-segments'
-    });
-  }
-
-  const bytes = joinChunks(chunks);
-  const isMp4 = media.kind === 'mpd' || parsed.type === 'mpd' || Boolean(parsed.map?.uri);
-  const mime = isMp4 ? 'video/mp4' : 'video/mp2t';
-  // fMP4 (init segment + m4s chunks) is an MP4 container; raw TS stays .ts.
-  const filename = VideoCore.streamFileName(manifestUrl, isMp4 ? 'mpd' : 'm3u8');
-  const dataUrl = `data:${mime};base64,${toBase64(bytes)}`;
-  const downloadId = await chrome.downloads.download({
-    url: dataUrl,
-    filename,
-    saveAs: Boolean(saveAs),
-    conflictAction: normalizeConflictAction(settings.conflictAction)
-  });
-  job.downloadIds.add(downloadId);
-  sendProgress(jobId, { phase: 'complete', completed: segments.length, total: segments.length, failed: failed.length, percent: 100, detail: workerText(language, 'videoSubmitted') });
-  const result = finishJob(jobId, {
-    ok: true, started: 1, failed, completedUrls: [originalUrl],
-    filename, bytes: bytes.byteLength
-  });
-  await saveDownloadRecord('video', [{ url: originalUrl }], result, jobId, language);
-  return result;
 }
 
 // Expose to service-worker.js (same global scope) without polluting window.
