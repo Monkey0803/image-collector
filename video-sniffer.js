@@ -25,12 +25,15 @@ let videoSniffStateLoaded = false;
 /** @type {Map<number, Map<string, object>>} */
 const videoSniffCache = new Map();
 let videoSniffPersistTimer = null;
+const videoTabGenerations = new Map();
+const videoRequestGenerations = new Map();
 
 function videoNow() { return Date.now(); }
 
 async function loadVideoSniffState() {
   if (videoSniffStateLoaded) return;
   videoSniffStateLoaded = true;
+  const generations = new Map(videoTabGenerations);
   try {
     const result = await chrome.storage.local.get({ [VIDEO_SNIFF_STATE_KEY]: true });
     videoSniffingEnabled = Boolean(result[VIDEO_SNIFF_STATE_KEY]);
@@ -40,7 +43,7 @@ async function loadVideoSniffState() {
     const raw = stored?.[VIDEO_SNIFF_CACHE_KEY];
     if (raw && typeof raw === 'object') {
       for (const [tabId, list] of Object.entries(raw)) {
-        if (!Array.isArray(list)) continue;
+        if (!Array.isArray(list) || videoTabGenerations.get(Number(tabId)) !== generations.get(Number(tabId))) continue;
         const entries = new Map();
         for (const item of list) {
           if (item?.url && videoNow() - (item.lastSeen || 0) < VIDEO_SNIFF_TTL
@@ -74,12 +77,23 @@ function pruneVideoSniffCache(now = videoNow()) {
 }
 
 /** Called from chrome.webRequest.onResponseStarted / onBeforeRequest. */
-function observeVideoRequest(details) {
+function observeVideoRequest(details, phase = 'request') {
   if (!videoSniffingEnabled) return;
   const tabId = Number(details?.tabId);
   if (!Number.isFinite(tabId) || tabId < 0) return;
-  const url = String(details?.url || '');
+  const url = (typeof MediaCore !== 'undefined' ? MediaCore.normalizeMediaUrl : String)(details?.url || '');
   if (url.startsWith(chrome.runtime.getURL(''))) return;
+  if (details.requestId) {
+    const generation = videoTabGenerations.get(tabId) || 0;
+    if (phase === 'response') {
+      const request = videoRequestGenerations.get(details.requestId);
+      videoRequestGenerations.delete(details.requestId);
+      if (request && (request.tabId !== tabId || request.generation !== generation)) return;
+    } else {
+      videoRequestGenerations.set(details.requestId, { tabId, generation });
+      if (videoRequestGenerations.size > 8000) videoRequestGenerations.delete(videoRequestGenerations.keys().next().value);
+    }
+  }
   let contentType = '';
   for (const header of details?.responseHeaders || []) {
     if (String(header?.name || '').toLowerCase() === 'content-type') {
@@ -130,8 +144,17 @@ function observeVideoRequest(details) {
 }
 
 const videoTabUrls = new Map();
-function rememberVideoTabUrl(tabId, url) {
-  if (Number.isFinite(tabId) && tabId >= 0 && url) videoTabUrls.set(tabId, url);
+function rememberVideoTabUrl(tabId, url, newDocument = false) {
+  if (!Number.isInteger(tabId) || tabId < 0 || !url) return;
+  const page = String(url).split('#')[0];
+  const previous = videoTabUrls.get(tabId);
+  const entries = videoSniffCache.get(tabId);
+  if (newDocument || (previous && previous !== page) || (!previous && entries && [...entries.values()].some((item) => String(item.pageUrl || '').split('#')[0] !== page))) {
+    videoSniffCache.delete(tabId);
+    videoTabGenerations.set(tabId, (videoTabGenerations.get(tabId) || 0) + 1);
+    scheduleVideoSniffPersist();
+  }
+  videoTabUrls.set(tabId, page);
 }
 
 function getSniffedVideos(tabId) {

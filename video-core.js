@@ -116,19 +116,23 @@
     const opts = options || {};
     const url = String(rawUrl || '');
     if (!/^https?:\/\//i.test(url)) return null;
-    if (mediaCore.isAudioTrackUrl(url)) return null;
+    if (mediaCore.isAudioTrackUrl(url) || mediaCore.isSeparateMetaTrackUrl(url)) return null;
     // X MSE chunks (including .mp4 init fragments) are not standalone clips.
     if (/^video\.twimg\.(com|cn)$/.test(hostnameOf(url))
       && (/\.(?:m4s|ts|aac)(?:$|[?#])/i.test(url) || /\/(?:init|segment|chunk)(?:[-_\d.]|\.mp4(?:$|[?#]))/i.test(url))) return null;
-    if (/\.(?:css|js|json|png|jpe?g|gif|webp|svg|woff2?|ico)(?:$|[?#])/i.test(url)) return null;
+    if (/\.(?:css|js|json|png|jpe?g|gif|webp|svg|woff2?|ico|wasm)(?:$|[?#])/i.test(url)) return null;
 
     const extension = extensionOf(url);
     const contentType = String(opts.contentType || '').split(';')[0].trim();
-    if (/^(?:image|audio)\//i.test(contentType)) return null;
-    const platform = detectPlatform(url, opts.pageUrl);
+    if (/^(?:image|audio|text)\//i.test(contentType) || /json|javascript|wasm/i.test(contentType)) return null;
+    const platform = /(^|\.)(facebook\.com|instagram\.com)$/.test(hostnameOf(opts.pageUrl))
+      ? (hostnameOf(opts.pageUrl).endsWith('facebook.com') ? 'facebook' : 'instagram')
+      : detectPlatform(url, opts.pageUrl);
     const mimeHit = isVideoMime(contentType);
     const extHit = VIDEO_EXTENSIONS.includes(extension);
-    const signalHit = Boolean(platform) && VIDEO_PLATFORMS.find((p) => p.id === platform).signals.some((re) => re.test(url));
+    const opaqueMeta = /(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(hostnameOf(url))
+      && /\/(?:v\/t(?:50|42|40|30|16|20)\/|o1\/v\/t2\/f2\/m\d+\/)/i.test(url);
+    const signalHit = (!['facebook', 'instagram'].includes(platform) || opaqueMeta || extHit || mimeHit) && Boolean(platform) && VIDEO_PLATFORMS.find((p) => p.id === platform).signals.some((re) => re.test(url));
 
     // A signature-less CDN URL (Instagram/Facebook) can still be a video: on those
     // hosts a video content-type or a platform video signal is authoritative.

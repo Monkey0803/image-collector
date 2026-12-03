@@ -120,7 +120,11 @@
     }
     return join(chunks);
   }
-  const api = { mergeTracks };
+  function assertCompleteFile(bytes) {
+    const top = boxes(bytes);
+    if (!top.some((item) => item.type === 'moov') || !top.some((item) => item.type === 'mdat')) throw new Error('Incomplete MP4: missing initialization or media data');
+  }
+  const api = { mergeTracks, assertCompleteFile };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.Mp4Mux = api;
 })(globalThis);

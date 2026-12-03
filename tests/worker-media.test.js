@@ -80,7 +80,7 @@ test('video fetch applies the video deadline to the controller used by the actua
   const requests = [];
   const job = { controllers: new Set() };
   let id = 0;
-  const context = { MediaCore, AbortController, Set, Uint8Array,
+  const context = { MediaCore, isVideoMediaRecord: MediaCore.isVideoRecord, MIME_EXTENSIONS: {'video/mp4':'.mp4'}, Mp4Mux: { assertCompleteFile() {} }, AbortController, Set, Uint8Array,
     IMAGE_REQUEST_TIMEOUT_MS: 15000, VIDEO_FETCH_TIMEOUT_MS: 60000, VIDEO_FETCH_MAX_BYTES: 1000000,
     setTimeout: (fn, ms) => { const key = ++id; timers.set(key, { fn, ms }); return key; },
     clearTimeout: (key) => timers.delete(key), prepareImageRequest: async () => {},
@@ -95,7 +95,7 @@ test('video fetch applies the video deadline to the controller used by the actua
   };
   vm.createContext(context);
   vm.runInContext(section('async function readImageWithFallback(', 'async function readResponseBytes('), context);
-  vm.runInContext(section('async function downloadVideoByFetch(', 'async function downloadFileWithFallback(') + '\nthis.download = downloadVideoByFetch;', context);
+  vm.runInContext(section('function mediaResponseMime(', 'async function downloadFileWithFallback(') + '\nthis.download = downloadVideoByFetch;', context);
   const result = await context.download({ url: 'https://video.twimg.com/clip.mp4' }, false, {}, job);
   assert.equal(result.downloadId, 42);
   assert.deepEqual(requests[0].deadlines, [60000]);
@@ -103,4 +103,43 @@ test('video fetch applies the video deadline to the controller used by the actua
   assert.equal(requests[0].controllers[0].signal, requests[0].signal);
   assert.equal(job.controllers.size, 0);
   assert.equal(timers.size, 0);
+});
+
+test('hotlink-protected images use fetched bytes instead of a Referer-less native URL', async () => {
+  const submitted=[];
+  const context={MediaCore,Set,imageCandidates:MediaCore.candidates,MIME_EXTENSIONS:{'image/jpeg':'.jpg','video/webm':'.webm'},
+    isVideoMediaRecord:MediaCore.isVideoRecord,
+    readImageWithFallback: async () => ({url:'https://wx1.sinaimg.cn/a.jpg',contentType:'application/octet-stream',data:new Uint8Array([255,216,255])}),
+    VIDEO_FETCH_MAX_BYTES:1024,VIDEO_FETCH_TIMEOUT_MS:1000,
+    toBase64:()=>'/9j/',normalizeName:()=> 'a.jpg',normalizeConflictAction:()=> 'uniquify',
+    chrome:{downloads:{download:async (options)=>{submitted.push(options);return 7;}}}
+  };
+  vm.createContext(context);
+  vm.runInContext(section('function mediaResponseMime(', 'async function readImageWithFallback(')+'\nthis.download=downloadFileWithFallback;',context);
+  await context.download({url:'https://wx1.sinaimg.cn/a.jpg',format:'jpeg'},false,{}, {controllers:new Set()});
+  assert.equal(submitted.length,1);
+  assert.equal(submitted[0].url,'data:image/jpeg;base64,/9j/');
+});
+
+test('shared reader rejects separate tracks and MP4 fragments before file or ZIP consumers receive bytes', async () => {
+  let bytes=Buffer.concat([Buffer.from([0,0,0,8]),Buffer.from('moof'),Buffer.from([0,0,0,8]),Buffer.from('mdat')]);
+  let contentType='video/mp4',requests=0;
+  const context={MediaCore,Mp4Mux:require('../mp4-mux'),MIME_EXTENSIONS:{'image/jpeg':'.jpg','video/mp4':'.mp4','video/webm':'.webm'},
+    isVideoMediaRecord:MediaCore.isVideoRecord,imageCandidates:MediaCore.candidates,
+    prepareImageRequest:async()=>{},IMAGE_REQUEST_TIMEOUT_MS:1000,AbortController,Set,Uint8Array,
+    setTimeout:(callback,ms)=>{if(ms===250)callback();return 1;},clearTimeout(){},
+    fetch:async()=>{requests++;return {ok:true,headers:{get:(name)=>name==='content-type'?contentType:''}};},
+    readResponseBytes:async()=>bytes};
+  vm.createContext(context);
+  vm.runInContext(section('function mediaResponseMime(', 'async function readResponseBytes(')+'\nthis.read=readImageWithFallback;',context);
+  const job={controllers:new Set()};
+  await assert.rejects(context.read({url:'https://cdn.example/clip.mp4'},job),/Incomplete MP4/);
+  const track='https://scontent-hkg1-1.cdninstagram.com/track.mp4?efg='+Buffer.from(JSON.stringify({vencode_tag:'dash_vp9_q30'})).toString('base64url');
+  const before=requests;
+  await assert.rejects(context.read({url:track},job),{code:'stream-track-only'});
+  assert.equal(requests,before);
+  bytes=Buffer.from([255,216,255]);contentType='application/octet-stream';
+  assert.equal((await context.read({url:'https://wx1.sinaimg.cn/a.jpg',format:'jpeg'},job)).data.length,3);
+  bytes=Buffer.from([26,69,223,163]);
+  assert.equal((await context.read({url:'https://cdn.example/a.webm',format:'webm'},job)).data.length,4);
 });

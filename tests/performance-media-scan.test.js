@@ -48,7 +48,7 @@ function collectorContext(resourceUrls, extra = {}) {
       images: extra.images || [],
       createElement: () => ({ setAttribute() {}, appendChild() {}, style: {} }),
       querySelector: () => null,
-      querySelectorAll: () => []
+      querySelectorAll: (selector) => selector === 'script[type="application/json"]' ? (extra.scripts || []).map(textContent => ({textContent})) : []
     },
     location: {
       href: extra.pageUrl || 'https://www.instagram.com/p/sample/',
@@ -237,4 +237,15 @@ test('the highest resolution rendition wins for the same clip', async () => {
   const videos = result.images.filter((i) => i.videoMedia);
   assert.equal(videos.length, 1, JSON.stringify(videos.map((v) => v.url)));
   assert.match(videos[0].url, /template=1920x1080/);
+});
+
+test('serialized Meta scanner extracts complete progressive files and excludes isolated DASH tracks', async () => {
+  const partial='https://scontent-hkg1-1.cdninstagram.com/track.mp4?efg='+Buffer.from(JSON.stringify({vencode_tag:'dash_vp9_q30'})).toString('base64url');
+  const full='https://scontent-hkg1-1.cdninstagram.com/full.mp4';
+  const payload=JSON.stringify({require:[{video_versions:[{url:full,width:720,height:1280}]}]});
+  const result=await runCollector([partial],{scripts:[payload]});
+  assert.equal(result.images.length,1);
+  assert.equal(result.images[0].url,full);
+  assert.equal(result.images[0].width,720);
+  assert.equal(result.images[0].sniffKind,'direct');
 });

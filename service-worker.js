@@ -80,7 +80,7 @@ const WORKER_TRANSLATIONS = {
     browserDownloading: '浏览器正在保存文件', taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
     downloadFailed: '下载失败', readFailed: '读取失败', queueFailed: '下载任务失败',
     loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应',
-    downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '视频分片下载失败，未生成不完整文件', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭', videoLiveUnsupported: '暂不支持保存未结束的直播视频', videoChangedInit: '视频初始化信息发生变化，暂不支持合并', videoSeparateTracksUnsupported: '独立音视频轨合并仅支持 fMP4 格式', videoInvalidStream: '视频数据不完整或格式异常，未生成文件', videoStreamLimit: '视频超过大小或分片数量限制', videoRangeUnsupported: '服务器未正确返回所需视频分片范围'
+    downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '视频分片下载失败，未生成不完整文件', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭', videoLiveUnsupported: '暂不支持保存未结束的直播视频', videoChangedInit: '视频初始化信息发生变化，暂不支持合并', videoSeparateTracksUnsupported: '独立音视频轨合并仅支持 fMP4 格式', videoTrackOnly: '这条旧记录仅包含独立音轨或视频轨，请重新扫描来源页面以获取完整视频', videoInvalidStream: '视频数据不完整或格式异常，未生成文件', videoStreamLimit: '视频超过大小或分片数量限制', videoRangeUnsupported: '服务器未正确返回所需视频分片范围'
   },
   en: {
     scan: 'Scan current page', downloadImage: 'Download this image', favoriteImage: 'Favorite this image',
@@ -91,7 +91,7 @@ const WORKER_TRANSLATIONS = {
     browserDownloading: 'Browser is saving files', taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
     downloadFailed: 'Download failed', readFailed: 'Read failed', queueFailed: 'Download task failed',
     loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond',
-    downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'A segment failed; no incomplete video was saved', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled', videoLiveUnsupported: 'Live or unfinished streams cannot be saved as complete videos', videoChangedInit: 'Changing initialization segments are not supported', videoSeparateTracksUnsupported: 'Separate audio/video tracks require fMP4', videoInvalidStream: 'Invalid or incomplete media; no file was saved', videoStreamLimit: 'Video exceeds size or segment count limits', videoRangeUnsupported: 'Server did not return the requested video byte range'
+    downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'A segment failed; no incomplete video was saved', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled', videoLiveUnsupported: 'Live or unfinished streams cannot be saved as complete videos', videoChangedInit: 'Changing initialization segments are not supported', videoSeparateTracksUnsupported: 'Separate audio/video tracks require fMP4', videoTrackOnly: 'This old record contains only a separate audio or video track. Rescan its source page for a complete video', videoInvalidStream: 'Invalid or incomplete media; no file was saved', videoStreamLimit: 'Video exceeds size or segment count limits', videoRangeUnsupported: 'Server did not return the requested video byte range'
   }
 };
 
@@ -209,14 +209,14 @@ void VideoSniffer.loadVideoSniffState();
 try {
   chrome.webRequest.onBeforeRequest.addListener(
     (details) => {
-      if (details.type === 'main_frame') VideoSniffer.rememberVideoTabUrl(details.tabId, details.url);
+      if (details.type === 'main_frame') VideoSniffer.rememberVideoTabUrl(details.tabId, details.url, true);
       // Requests without response headers (e.g. media elements) are classified by URL.
       VideoSniffer.observeVideoRequest(details);
     },
     { urls: ['<all_urls>'] }
   );
   chrome.webRequest.onResponseStarted.addListener(
-    (details) => VideoSniffer.observeVideoRequest(details),
+    (details) => VideoSniffer.observeVideoRequest(details, 'response'),
     { urls: ['<all_urls>'] },
     ['responseHeaders']
   );
@@ -647,11 +647,16 @@ function isVideoMediaRecord(image) {
   return MediaCore.isVideoRecord(image) || String(image?.mime || image?.contentType || '').toLowerCase() === 'application/octet-stream';
 }
 
+function mediaResponseMime(image, url, contentType) {
+  if (contentType && contentType !== 'application/octet-stream') return contentType;
+  const format = String(image.format || MediaCore.formatFromUrl(url)).replace('jpeg', 'jpg');
+  return Object.entries(MIME_EXTENSIONS).find(([, extension]) => extension === '.' + format)?.[0] || 'application/octet-stream';
+}
+
 async function downloadVideoByFetch(image, saveAs, settings, job) {
   const fetched = await readImageWithFallback(image, job || { controllers: new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
-  if (fetched.contentType?.startsWith('image/')) throw new Error(`Unexpected video content type: ${fetched.contentType}`);
-  const mime = fetched.contentType && fetched.contentType !== 'application/octet-stream'
-    ? fetched.contentType : 'video/mp4';
+  if (MediaCore.isVideoRecord(image) && fetched.contentType?.startsWith('image/')) throw new Error(`Unexpected video content type: ${fetched.contentType}`);
+  const mime = mediaResponseMime(image, fetched.url, fetched.contentType);
   const dataUrl = `data:${mime};base64,${toBase64(fetched.data)}`;
   const downloadId = await chrome.downloads.download({
     url: dataUrl,
@@ -666,7 +671,7 @@ async function downloadFileWithFallback(image, saveAs, settings, job) {
   // Video media must be fetched with our DNR referer rule, then saved from a
   // data URL; a direct chrome.downloads.download() loses the Referer and gets
   // an HTML hotlink-error page saved as .html (see video download bug).
-  if (isVideoMediaRecord(image)) {
+  if (isVideoMediaRecord(image) || MediaCore.needsReferrerFetch(image)) {
     return downloadVideoByFetch(image, saveAs, settings, job);
   }
   let lastError = null;
@@ -703,6 +708,7 @@ async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs 
       }, timeoutMs);
       job.controllers.add(controller);
       try {
+        if (MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) throw Object.assign(new Error('Separate media track; rescan source for complete video'), { code: 'stream-track-only' });
         const response = await fetch(url, { credentials: 'omit', redirect: 'follow', signal: controller.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
@@ -717,11 +723,12 @@ async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs 
         if (contentType && !isMediaType) throw new Error(`Unexpected content type: ${contentType}`);
         const contentLength = Number(response.headers.get('content-length'));
         if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new Error('Image exceeds ZIP size limit');
-        return {
-          url,
-          contentType,
-          data: await readResponseBytes(response, maxBytes)
-        };
+        const data = await readResponseBytes(response, maxBytes);
+        const effectiveMime = mediaResponseMime(image, url, contentType);
+        if (/^video\/(?:mp4|quicktime)$/.test(effectiveMime || '')) Mp4Mux.assertCompleteFile(data);
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+        if (isVideoMediaRecord(image) && range && (Number(range[1]) !== 0 || Number(range[2]) + 1 !== Number(range[3]))) throw new Error('Incomplete media byte range');
+        return { url, contentType, data };
       } catch (error) {
         if (/exceeds ZIP size limit/i.test(String(error?.message || error))) controller.abort();
         if (timedOut) {
@@ -1257,6 +1264,7 @@ function failureCode(error) {
 }
 
 function readableError(error, fallback, language = 'zh') {
+  if (error?.code === 'stream-track-only') return workerText(language, 'videoTrackOnly');
   if (error?.name === 'AbortError' || error?.code === 'USER_CANCELED') return workerText(language, 'cancelTask');
   if (error?.name === 'TimeoutError') return workerText(language, 'requestTimeout');
   const message = String(error?.message || error || '').trim();

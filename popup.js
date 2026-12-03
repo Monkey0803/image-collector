@@ -622,15 +622,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 // A side panel stays open while the user changes tabs. Keep the current-page
 // view in sync with the active tab instead of requiring a manual refresh.
 chrome.tabs?.onActivated?.addListener((activeInfo) => {
+  state.pageScopeDirty = true;
   if (activeInfo?.tabId) browserTextScaleTabId = activeInfo.tabId;
   refreshTabList().catch(() => {});
   syncBrowserTextScale(activeInfo?.tabId).catch(() => {});
   if (interactionReady && state.view === 'page' && state.tabScope === 'current') scanPage();
 });
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+  if (tabId === state.tabId && changeInfo.url) state.pageScopeDirty = true;
   if (changeInfo.status === 'complete' || changeInfo.status === 'loading') refreshTabList().catch(() => {});
   if (tabId === browserTextScaleTabId && changeInfo.status === 'complete') syncBrowserTextScale(tabId).catch(() => {});
-  if (interactionReady && tabId === state.tabId && changeInfo.status === 'complete' && state.view === 'page' && state.tabScope === 'current') scanPage();
+  if (interactionReady && tabId === state.tabId && (changeInfo.status === 'complete' || changeInfo.url) && state.view === 'page' && state.tabScope === 'current') scanPage();
 });
 chrome.tabs?.onRemoved?.addListener(() => refreshTabList().catch(() => {}));
 chrome.tabs?.onZoomChange?.addListener((changeInfo) => {
@@ -767,7 +769,7 @@ async function init() {
   const scan = scanPage().catch(handleInitError);
   void recoverTaskState();
   // Video sniffing state is secondary; load it without delaying first paint.
-  void loadVideoSniffState().then(() => loadSniffedVideos()).catch(() => {});
+  void loadVideoSniffState().catch(() => {});
   // Library, preset and adapter rendering are all secondary to the current-page
   // results; start them after the scan is in flight so they never hold up first paint.
   void refreshLibraryData().then(() => { void updateViewTabsAvailability(); });
@@ -1811,13 +1813,22 @@ async function toggleVideoSniffing() {
   showToast(t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'));
 }
 
-async function loadSniffedVideos() {
+async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRecords.map((page) => ({ id: page.tabId })) : [{ id: state.tabId }]) {
+  const scanId = state.scanId;
+  const tabId = state.tabId;
+  const requestId = (state.sniffRequestId || 0) + 1;
+  state.sniffRequestId = requestId;
   state.sniffLoading = true;
+  state.sniffedVideos = [];
   renderVideoSniffPanel();
+  const current = () => scanId === state.scanId && tabId === state.tabId && requestId === state.sniffRequestId;
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'getSniffedVideos', tabId: state.tabId });
-    state.sniffedVideos = Array.isArray(response?.videos) ? response.videos : [];
-  } catch { state.sniffedVideos = []; }
+    const ids = [...new Set(tabs.map((tab) => tab.id).filter((id) => Number.isInteger(id) && id >= 0))];
+    const responses = await Promise.all(ids.map((id) => chrome.runtime.sendMessage({ type: 'getSniffedVideos', tabId: id })));
+    if (!current()) return;
+    state.sniffedVideos = responses.flatMap((response, index) => (Array.isArray(response?.videos) ? response.videos : []).filter((video) => video.tabId === ids[index]));
+  } catch { if (current()) state.sniffedVideos = []; }
+  if (!current()) return;
   state.sniffLoading = false;
   mergeSniffedVideosIntoResults();
   renderVideoSniffPanel();
@@ -1966,6 +1977,7 @@ function switchView(view) {
     button.setAttribute('aria-selected', active ? 'true' : 'false');
     button.tabIndex = active ? 0 : -1;
   });
+  if (isPage && state.pageScopeDirty && interactionReady && state.tabScope === 'current') void scanPage();
   if (isLibrary) refreshLibraryData();
   if (view === 'history') loadHistory();
   if (isTasks) loadTasks();
@@ -3468,6 +3480,9 @@ async function scanPage(options = {}) {
     state.dynamicScanPasses = 0;
   }
   const scanId = ++state.scanId;
+  state.sniffedVideos = [];
+  state.sniffLoading = false;
+  renderVideoSniffPanel();
   if (!quiet) setLoading(true, 'readingPage');
   els.refresh.disabled = true;
   setScanStatusText(quiet ? t('updating') : t('scanningStatus'), 'active');
@@ -3494,6 +3509,7 @@ async function scanPage(options = {}) {
     const tabs = Array.isArray(options?.tabs) && options.tabs.length ? options.tabs : await getTabsForScan(options?.scope || state.tabScope);
     if (scanId !== state.scanId) return;
     state.tabId = tabs.find((tab) => tab.active)?.id || tabs[0]?.id || null;
+    state.pageScopeDirty = false;
     const summary = pageSummaryForTabs(tabs);
     els.pageTitle.textContent = summary.title;
     els.pageUrl.textContent = summary.url;
@@ -3569,6 +3585,8 @@ async function scanPage(options = {}) {
     const newImageCount = quiet ? discovered.filter((image) => !previousImageUrls.has(image.url)).length : delta.newCount;
     state.selected.clear();
     state.images.forEach((image) => { if (previousSelectedUrls.has(image.url)) state.selected.add(image.id); });
+    await loadSniffedVideos(tabs.filter(tabCanBeScanned));
+    if (scanId !== state.scanId) return;
     updateScanStatus();
     updateRangeLimits();
     applyFilters();
@@ -3951,7 +3969,7 @@ async function collectPageImages(options = {}) {
   // 原图地址可通过替换参数得到（如 X/Twitter 的 name=small → name=orig）。
   // 只处理已知平台与已知尺寸值，避免对任意 URL 做破坏性改写。
   const platformOriginalUrl = (rawUrl) => {
-    const url = normalizeUrl(rawUrl);
+    const url = MediaCore.normalizeMediaUrl(normalizeUrl(rawUrl));
     if (!url) return '';
     try {
       const parsed = new URL(url);
@@ -3976,8 +3994,8 @@ async function collectPageImages(options = {}) {
   let skippedCount = 0;
   const add = (rawUrl, width, height, source, alt = '', options = {}) => {
     if (candidateLimit && found.length >= candidateLimit) { skippedCount += 1; return; }
-    const url = normalizeUrl(rawUrl);
-    if (!url) { skippedCount += 1; return; }
+    const url = MediaCore.normalizeMediaUrl(normalizeUrl(rawUrl));
+    if (!url || MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) { skippedCount += 1; return; }
     const upgradedImage = source !== 'VIDEO' && !options.videoMedia ? platformOriginalUrl(url) : '';
     if (upgradedImage) {
       options = { ...options, original: true, displayUrl: options.displayUrl || url,
@@ -4195,6 +4213,23 @@ async function collectPageImages(options = {}) {
     const rect = element.getBoundingClientRect?.() || { width: 0, height: 0 };
     add(raw, element.naturalWidth || rect.width, element.naturalHeight || rect.height, 'VIDEO', animatedLabel, { quality: 5500, adapterIds: adapterIdsFor(element), sizeFromElement: true });
   }
+  // Meta's page payload contains complete progressive variants with sound;
+  // Performance entries can instead be isolated DASH tracks or byte ranges.
+  if (/(^|\.)(instagram\.com|facebook\.com)$/.test(pageHost) && !includeSelectors.length && !scanRules.excludeSelectors.length) {
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      if (expired()) break;
+      const text = script.textContent || '';
+      if (text.length > 4 * 1024 * 1024 || !/video_versions|progressive_urls|browser_native_(?:sd|hd)_url/.test(text)) continue;
+      try {
+        for (const video of MediaCore.extractMetaVideos(JSON.parse(text))) {
+          add(video.url, video.width, video.height, 'VIDEO', animatedLabel, {quality:12000,
+            videoMedia:true, videoSniffed:true, sniffKind:'direct',
+            sniffPlatform:pageHost.includes('instagram') ? 'instagram' : 'facebook',
+            sizeFromElement:!video.width || !video.height});
+        }
+      } catch { /* A partial script payload must not abort the DOM scan. */ }
+    }
+  }
   // 3.7.1 核心修复：MSE 视频（Instagram Reels、X 视频、Facebook 视频）的
   // <video>.src 是 blob:，真实媒体地址只出现在 Performance Resource Timing 中。
   // 页面扫描若只读 DOM 会永远抓不到这些视频，这里把已发生的媒体请求纳入结果。
@@ -4243,9 +4278,9 @@ async function collectPageImages(options = {}) {
       if (expired()) break;
       const raw = String(entry?.name || '');
       if (!raw || /^(?:blob:|data:)/i.test(raw)) continue;
-      const url = normalizeUrl(raw);
+      const url = MediaCore.normalizeMediaUrl(normalizeUrl(raw));
       if (!url) continue;
-      if (isAudioTrackUrl(url)) continue;
+      if (isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) continue;
       let host = '';
       let pathname = '';
       try { const parsed = new URL(url); host = parsed.hostname.toLowerCase(); pathname = parsed.pathname; } catch { continue; }

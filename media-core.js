@@ -5,13 +5,61 @@
   const STREAM_FORMATS = Object.freeze(['m3u8', 'mpd', 'ism', 'ismc']);
   const VIDEO_URL_PATTERN = /\.(?:mp4|m4v|mov|webm|ogv|m3u8|mpd|ism|ismc)(?:$|[?#])/i;
 
+  function normalizeMediaUrl(rawUrl) {
+    const raw = String(rawUrl || '').trim();
+    try {
+      const url = new URL(raw);
+      if (!/(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(url.hostname) || !/\.mp4$/i.test(url.pathname)) return raw;
+      // Remove only transport ranges, preserving signed query bytes and order.
+      const query = url.search.slice(1).split('&').filter((part) => !/^(?:bytestart|byteend)=/i.test(part));
+      return raw.split('#')[0].split('?')[0] + (query.filter(Boolean).length ? '?' + query.join('&') : '') + url.hash;
+    } catch { return raw; }
+  }
+
   function candidates(image, preferDisplay = false) {
     const originals = Array.isArray(image?.originalCandidates) ? image.originalCandidates : [];
     const urls = preferDisplay
       ? [image?.displayUrl, image?.url, image?.originalUrl, image?.sourceUrl]
       : [image?.url, ...originals, image?.originalUrl, image?.displayUrl, image?.sourceUrl];
     return [...new Set([...urls, ...(Array.isArray(image?.candidateUrls) ? image.candidateUrls : [])]
-      .map((url) => String(url || '').trim()).filter(Boolean))];
+      .map(normalizeMediaUrl).filter(Boolean))];
+  }
+
+  function needsReferrerFetch(image) {
+    return candidates(image).some((raw) => {
+      try { return /(^|\.)(sinaimg\.cn|weibocdn\.com|cdninstagram\.com|fbcdn\.net)$/.test(new URL(raw).hostname); }
+      catch { return false; }
+    });
+  }
+
+  function extractMetaVideos(payload) {
+    const stack = [payload], seen = new Set(), found = new Map();
+    let visited = 0;
+    const valid = (raw) => {
+      try {
+        const url = new URL(raw);
+        return url.protocol === 'https:' && !url.username && !url.password && /(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(url.hostname) && /\.mp4$/i.test(url.pathname) ? normalizeMediaUrl(url.href) : '';
+      } catch { return ''; }
+    };
+    while (stack.length && visited++ < 30000 && found.size < 1000) {
+      let node = stack.pop();
+      if (typeof node === 'string' && node.length < 2 * 1024 * 1024 && /^[{[]/.test(node)) {
+        try { node = JSON.parse(node); } catch { continue; }
+      }
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      const versions = Array.isArray(node.video_versions) ? node.video_versions : [];
+      const progressive = Array.isArray(node.progressive_urls) ? node.progressive_urls : [];
+      const variants = [...versions, ...progressive].map((item) => ({
+        url: valid(item.url || item.progressive_url), width: Number(item.width) || 0, height: Number(item.height) || 0,
+        hd: item.metadata?.quality === 'HD'
+      })).filter((item) => item.url).sort((a, b) => Number(b.hd) - Number(a.hd) || b.width * b.height - a.width * a.height);
+      const legacy = valid(node.browser_native_hd_url || node.browser_native_sd_url);
+      const best = variants[0] || (legacy ? {url:legacy,width:0,height:0} : null);
+      if (best) found.set(best.url, {url:best.url,width:best.width,height:best.height});
+      for (const value of Object.values(node)) if (value && (typeof value === 'object' || typeof value === 'string' && /^[{[]/.test(value))) stack.push(value);
+    }
+    return [...found.values()];
   }
 
   function formatFromUrl(rawUrl) {
@@ -43,7 +91,21 @@
     } catch { return false; }
   }
 
+  function metaVideoTag(rawUrl) {
+    try {
+      const url = new URL(rawUrl);
+      if (!/(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(url.hostname)) return '';
+      const encoded = url.searchParams.get('efg') || '';
+      return String(JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/'))).vencode_tag || '');
+    } catch { return ''; }
+  }
+
+  function isSeparateMetaTrackUrl(rawUrl) {
+    return /^dash_/i.test(metaVideoTag(rawUrl));
+  }
+
   function isAudioTrackUrl(rawUrl) {
+    if (/(?:^|_)audio(?:_|$)|heaac|mp4a/i.test(metaVideoTag(rawUrl))) return true;
     return /dash_audio|(?:^|[?&])(?:label|mime|type|format)=[^&]*audio|(?:^|[?&])template=0x0(?:[.&]|$)|\.(?:m4a|aac|mp3|opus)(?:$|[?#])|\/(?:aud|pl)\/(?:mp4a|aac|opus)\//i.test(String(rawUrl || ''));
   }
 
@@ -89,7 +151,7 @@
     return Number.isFinite(number) ? Math.max(0, Math.min(32, Math.floor(number))) : 8;
   }
 
-  const api = Object.freeze({ normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
+  const api = Object.freeze({ isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaCore = api;
 })(globalThis);

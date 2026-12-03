@@ -1,8 +1,17 @@
 # Image Collector TODO
 
+## 四个平台登录态验收与修复（2026-12-03，样本验收完成）
+
+- [x] 确认四站实际登录态；实测采集、预览和下载，记录文件字节与音视频轨。
+- [x] 修复跨站嗅探残留、导航竞态、Meta 音轨/分片误识别、完整变体采集，以及微博图片防盗链下载。
+- [x] 最终版样本复验：Instagram 完整音视频、微博原图片失败任务重试，以及四站视频断网失败后的重试均通过；四个重试 MP4 含 H.264 + AAC，全文件解码通过且哈希与首次成功文件一致。
+
+详见 [真站验收报告](docs/qa/2026-12-02-logged-in-sites.md)；结论限于报告中的公开样本，未覆盖签名过期和限流。
+
+
 本文档记录当前 `3.7.0` 及后续版本的功能计划。已完成的任务使用 `[x]` 标记；未勾选项表示待开发或待验证内容。
 
-最后更新：2026-12-02
+最后更新：2026-12-03
 
 ## P1 / P2 可靠性与性能改进（2026-12-02，未发布）
 
@@ -24,7 +33,7 @@
 - [x] 任务状态分类、历史日期分组、设置按频率分组；修复设置翻译依赖位置及自动深色模式的问题。
 - [x] 添加纯逻辑回归与独立配置的真实 Chromium 扩展验收脚本。
 - [x] Chrome for Testing 159 原生侧边栏容器内完成选择、预览方向键、Escape 焦点恢复、单文件下载及任务完成状态的人工操作验收。
-- [ ] 带登录状态网站的图片/视频混合结果复验；本轮使用合成夹具，未复验四个平台的登录态命中率，详见 QA.md。
+- [x] 四站登录态公开样本的图片/视频采集、预览、落盘及视频失败重试复验，详见 QA.md；不将样本通过等同于全站命中率。
 
 ## 当前状态
 
@@ -824,7 +833,7 @@ Last updated: 2026-11-19
 - [x] 视频卡片改用 `<video>` 加载首帧作为静态封面（`preload=metadata` + `#t=0.1` 定位），并让 DNR Referer 规则覆盖 `media` 资源类型；清单与防盗链拦截时回退为「▶ 视频」占位。
 - [x] 修复「视频能打开但只有黑屏」：微博等 DASH 片源把音轨与视频轨放在同一路径、仅以 `label=dash_audio` / `template=0x0.null` 区分，去重后可能只留下音轨。现按音轨特征直接排除，同一片源取最高分辨率；缩略图与预览遇到 `videoWidth === 0` 的音轨时自动换下一个候选。
 - [x] 修复视频下载保存成 `.html` 并报「无法从网站上提取文件」：`chrome.downloads.download({url})` 不带 Referer，视频 CDN 防盗链返回 HTML 错误页；改为对视频用 fetch（DNR 注入 Referer）读取字节后以 data URL 保存，普通图片保持原路径。
-- [ ] 真机验证四个平台在登录态下的实际嗅探命中率与 Referer 规则，持续作为验收项。
+- [x] 四个平台登录态公开样本的采集、Referer 下载与视频重试已实测通过；全站命中率、限流与签名过期继续按独立样本扩充。
 
 ### English
 
@@ -845,4 +854,4 @@ Last updated: 2026-11-19
 - [x] Render video cards through a `<video>` element that loads the first frame as a static poster (`preload=metadata` plus a `#t=0.1` fragment), and extend the DNR Referer rule to the `media` resource type; manifests and hotlink-blocked sources fall back to the Video badge.
 - [x] Fix "the video opens on a black screen": Weibo-style DASH sources ship the audio and video tracks on the same path, separated only by `label=dash_audio` / `template=0x0.null`, so dedupe could keep the audio track. Audio-only tracks are now excluded, the highest resolution rendition wins per clip, and both the thumbnail and the preview fall through to the next candidate when `videoWidth === 0`.
 - [x] Fix videos downloading as ".html" with "could not extract file from website": `chrome.downloads.download({url})` omits Referer so video CDNs return an HTML hotlink page; video media now uses Referer-aware fetch and a data URL download while ordinary images keep the direct path.
-- [ ] Verify real-device sniffing hit rate and Referer rules across the four platforms while signed in; keep as a continuing acceptance item.
+- [x] Verify collection, Referer-aware downloads and video retries for signed-in public samples on all four platforms; broad hit rates, throttling and expired signatures remain outside this sample coverage.
