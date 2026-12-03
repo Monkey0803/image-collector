@@ -2,7 +2,7 @@
 const WorkbenchUI = (() => {
   const messages = {
     zh: {
-      retry: '重试', configSyncFailed: '已保存到本机，但同步失败。请重试同步。', configSaveFailed: '设置未能保存到本机，请重试；当前输入已保留。', submitFailed: '保存失败，输入已保留，请重试。', inputRequired: '请输入内容', streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
+      retry: '重试', configSyncFailed: '已保存到本机，但同步失败。请重试同步。', configSaveFailed: '设置未能保存到本机，请重试；当前输入已保留。', submitFailed: '保存失败，输入已保留，请重试。', actionFailed: '操作未完成，请重试或取消。', inputRequired: '请输入内容', streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
       selected: '下载选中', results: '下载当前结果', items: '项', hidden: '项被筛选隐藏',
       keepVisible: '仅保留当前结果', clearSelection: '清除选择', viewTasks: '查看任务',
       scope: '采集范围', filters: '筛选', advancedFilters: '更多筛选', libraryManage: '集合与数据管理',
@@ -17,7 +17,7 @@ const WorkbenchUI = (() => {
       clearLibraryFilters: '查看全部素材', page: '当前页面', library: '素材库', history: '历史', tasks: '任务', settings: '设置'
     },
     en: {
-      retry: 'Retry', configSyncFailed: 'Saved locally, but cloud sync failed. Retry syncing.', configSaveFailed: 'Settings could not be saved locally. Your input is preserved; try again.', submitFailed: 'Could not save. Your input is preserved; try again.', inputRequired: 'Enter a value', streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
+      retry: 'Retry', configSyncFailed: 'Saved locally, but cloud sync failed. Retry syncing.', configSaveFailed: 'Settings could not be saved locally. Your input is preserved; try again.', submitFailed: 'Could not save. Your input is preserved; try again.', actionFailed: 'The action could not be completed. Retry or cancel.', inputRequired: 'Enter a value', streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
       selected: 'Download selected', results: 'Download results', items: 'items', hidden: 'hidden by filters',
       keepVisible: 'Keep visible only', clearSelection: 'Clear selection', viewTasks: 'View tasks',
       scope: 'Capture scope', filters: 'Filters', advancedFilters: 'More filters', libraryManage: 'Collections & data',

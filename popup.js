@@ -958,12 +958,9 @@ function bindEvents() {
   on(els.importLibrary, 'click', () => els.importLibraryFile?.click());
   on(els.importLibraryFile, 'change', importLibraryData);
   on(els.clearHistory, 'click', async () => {
-    if (!await confirmUIAction(t('clearHistoryConfirm'))) return;
-    try {
-      await ImageCollectorDB.clearHistory();
-      await loadHistory();
-      showToast(t('historyCleared'), { kind: 'success' });
-    } catch { showToast(t('historyClearFailed')); }
+    if (!await confirmUIAction(t('clearHistoryConfirm'), () => ImageCollectorDB.clearHistory())) return;
+    await loadHistory();
+    showToast(t('historyCleared'), { kind: 'success' });
   });
   on(els.retryMetadata, 'click', () => retryMissingMetadata());
   on(els.scopeIndicator, 'click', () => {
@@ -1294,9 +1291,11 @@ function renderDuplicateGroups() {
 
 async function cleanupLibraryMode(mode) {
   const labels = { invalid: t('cleanupInvalidLabel'), unfavorited: t('cleanupUnfavoritedLabel'), duplicates: t('cleanupDuplicatesLabel') };
-  if (!await confirmUIAction(t('cleanupConfirm', { label: labels[mode] || mode }))) return;
+  let result;
+  if (!await confirmUIAction(t('cleanupConfirm', { label: labels[mode] || mode }), async () => {
+    result = await ImageCollectorDB.cleanupImages(mode, state.duplicateStrategy);
+  })) return;
   try {
-    const result = await ImageCollectorDB.cleanupImages(mode, state.duplicateStrategy);
     state.librarySelected.clear(); await refreshLibraryData(); showToast(t('cleanupDone', { count: result.count || 0 }), { kind: 'success' });
   } catch { showToast(t('bulkActionFailed')); }
 }
@@ -1473,9 +1472,10 @@ function exportScanConfiguration() {
   showToast(t('scanConfigExported'), { kind: 'success' });
 }
 
-async function importScanConfiguration(event) {
-  const file = event.target.files?.[0];
-  event.target.value = '';
+async function importScanConfiguration(event, retainedFile = null) {
+  const file = retainedFile || event?.target.files?.[0];
+  if (event) event.target.value = '';
+  const host = document.querySelector('[data-settings-card="migration"]');
   if (!file) return;
   try {
     const payload = JSON.parse(await file.text());
@@ -1490,21 +1490,22 @@ async function importScanConfiguration(event) {
     if (!smartCollectionsConfigSupported(settings.smartCollectionsVersion, settings.smartCollections)) {
       throw new Error('Unsupported smart collection rule version');
     }
-    state.scanRules = normalizeScanRules(settings.scanRules);
-    state.siteAdapters = normalizeSiteAdapters(settings.siteAdapters);
+    const scanRules = normalizeScanRules(settings.scanRules);
+    const siteAdapters = normalizeSiteAdapters(settings.siteAdapters);
     // Count the cap separately from invalid entries so the truncation notice is exact.
     const incomingSmartCollections = normalizeSmartCollections(settings.smartCollections, { limit: Number.MAX_SAFE_INTEGER });
-    state.smartCollections = incomingSmartCollections.slice(0, SMART_COLLECTION_LIMIT);
-    const smartCollectionsDropped = incomingSmartCollections.length - state.smartCollections.length;
-    state.scanLimit = [0, 200, 500, 1000].includes(Number(settings.scanLimit)) ? Number(settings.scanLimit) : 500;
-    state.autoScroll = Boolean(settings.autoScroll);
-    state.zipLayout = ['flat', 'domain', 'format', 'domain-format', 'page', 'date', 'domain-page', 'domain-date'].includes(settings.zipLayout) ? settings.zipLayout : 'flat';
-    state.conflictAction = ['uniquify', 'overwrite', 'prompt'].includes(settings.conflictAction) ? settings.conflictAction : 'uniquify';
-    state.filenameTemplate = typeof settings.filenameTemplate === 'string' && settings.filenameTemplate.trim() ? settings.filenameTemplate.trim() : '{name}';
-    state.dateFolder = Boolean(settings.dateFolder);
-    state.tabScope = ['current', 'selected', 'window'].includes(settings.tabScope) ? settings.tabScope : 'current';
-    state.themeMode = ['auto', 'light', 'dark'].includes(settings.themeMode) ? settings.themeMode : 'auto';
-    state.compactMode = Boolean(settings.compactMode);
+    const smartCollections = incomingSmartCollections.slice(0, SMART_COLLECTION_LIMIT);
+    const smartCollectionsDropped = incomingSmartCollections.length - smartCollections.length;
+    const scanLimit = [0, 200, 500, 1000].includes(Number(settings.scanLimit)) ? Number(settings.scanLimit) : 500;
+    const autoScroll = Boolean(settings.autoScroll);
+    const zipLayout = ['flat', 'domain', 'format', 'domain-format', 'page', 'date', 'domain-page', 'domain-date'].includes(settings.zipLayout) ? settings.zipLayout : 'flat';
+    const conflictAction = ['uniquify', 'overwrite', 'prompt'].includes(settings.conflictAction) ? settings.conflictAction : 'uniquify';
+    const filenameTemplate = typeof settings.filenameTemplate === 'string' && settings.filenameTemplate.trim() ? settings.filenameTemplate.trim() : '{name}';
+    const dateFolder = Boolean(settings.dateFolder);
+    const tabScope = ['current', 'selected', 'window'].includes(settings.tabScope) ? settings.tabScope : 'current';
+    const themeMode = ['auto', 'light', 'dark'].includes(settings.themeMode) ? settings.themeMode : 'auto';
+    const compactMode = Boolean(settings.compactMode);
+    if (!await saveRuleConfiguration({ scanRules, siteAdapters, smartCollections, scanLimit, autoScroll, zipLayout, conflictAction, filenameTemplate, dateFolder, tabScope, themeMode, compactMode }, { host, retry: () => importScanConfiguration(null, file) })) return;
     if (els.scanLimit) els.scanLimit.value = String(state.scanLimit);
     if (els.autoScroll) els.autoScroll.checked = state.autoScroll;
     if (els.zipLayout) els.zipLayout.value = state.zipLayout;
@@ -1522,13 +1523,12 @@ async function importScanConfiguration(event) {
     if (els.includeIframes) els.includeIframes.checked = state.scanRules.includeIframes;
     renderSmartCollectionManager();
     renderSiteAdapters();
-    if (!await saveRuleConfiguration()) throw new Error('Could not save scan configuration');
     showToast(smartCollectionsDropped > 0
       ? `${t('scanConfigImported')} · ${t('smartCollectionLimitTruncated', { count: smartCollectionsDropped })}`
       : t('scanConfigImported'), { kind: smartCollectionsDropped > 0 ? 'info' : 'success' });
     await scanPage();
   } catch {
-    showToast(t('scanConfigImportFailed'));
+    WorkbenchUI.formNotice(host, t('scanConfigImportFailed'), () => importScanConfiguration(null, file), state.language);
   }
 }
 
@@ -1794,6 +1794,11 @@ async function saveSmartCollection() {
 
 function renderSmartCollectionManager() {
   if (!els.smartCollectionList) return;
+  const focused = document.activeElement;
+  const focusedItem = focused?.closest('[data-smart-id]');
+  const restoreFocus = els.smartCollectionList.contains(focused);
+  const focusedIndex = [...els.smartCollectionList.children].indexOf(focusedItem);
+  const focusedAction = focused?.dataset.smartAction;
   els.smartCollectionList.replaceChildren();
   els.smartCollectionEmpty.hidden = state.smartCollections.length > 0;
   state.smartCollections.forEach((rule) => {
@@ -1808,6 +1813,11 @@ function renderSmartCollectionManager() {
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'smart-rule-action danger'; remove.dataset.smartAction = 'delete'; remove.replaceChildren(WorkbenchUI.icon('close')); remove.title = t('deleteSmartCollection'); remove.setAttribute('aria-label', remove.title);
     actions.append(toggle, edit, remove); item.append(copy, actions); els.smartCollectionList.append(item);
   });
+  if (restoreFocus) {
+    const items = [...els.smartCollectionList.children];
+    const item = items.find((node) => node.dataset.smartId === focusedItem?.dataset.smartId) || items[Math.min(focusedIndex, items.length - 1)];
+    restoreInteractionFocus(item?.querySelector(`[data-smart-action="${focusedAction}"]`), els.newSmartCollection);
+  }
 }
 
 async function handleSmartCollectionListClick(event) {
@@ -1820,13 +1830,18 @@ async function handleSmartCollectionListClick(event) {
   if (action === 'edit') { openSmartCollectionEditor(rule); return; }
   let changes = () => ({ smartCollections: state.smartCollections });
   if (action === 'delete') {
-    if (!await confirmUIAction(t('deleteSmartCollectionConfirm'))) return;
     changes = () => ({ smartCollections: state.smartCollections.filter((entry) => entry.id !== rule.id) });
   } else if (action === 'toggle') {
     changes = () => ({ smartCollections: state.smartCollections.map((entry) => entry.id === rule.id ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() } : entry) });
   }
   const host = document.querySelector('.smart-collection-card');
-  if (await saveRuleConfiguration(changes, { host, retry: () => handleSmartCollectionListClick(event) })) {
+  const save = () => saveRuleConfiguration(changes, { host, retry: () => handleSmartCollectionListClick(event) });
+  const saved = action === 'delete'
+    ? await confirmUIAction(t('deleteSmartCollectionConfirm'), async () => {
+      if (!await save()) throw new Error('Configuration save failed');
+    })
+    : await save();
+  if (saved) {
     if (action === 'delete' && state.librarySmartCollection === 'rule:' + rule.id) state.librarySmartCollection = '';
     renderSmartCollectionManager();
     await refreshLibraryData();
@@ -2065,7 +2080,7 @@ function closeBatchActionDialog(result = null) {
   els.batchActionModal.hidden = true;
   syncModalPresentation();
   clearBatchActionError();
-  (returnFocus?.isConnected && !returnFocus.closest('[inert]') ? returnFocus : els.pageViewButton)?.focus({ preventScroll: true });
+  restoreInteractionFocus(returnFocus);
   if (resolve) resolve(result);
 }
 
@@ -2148,7 +2163,7 @@ async function confirmBatchActionDialog() {
     controls.forEach((control) => { control.disabled = true; });
     let succeeded = false;
     try { await batchDialogSubmit(result); succeeded = true; }
-    catch { showBatchActionError(WorkbenchUI.label(state.language, 'submitFailed')); }
+    catch { showBatchActionError(WorkbenchUI.label(state.language, batchDialogAction === 'confirm' ? 'actionFailed' : 'submitFailed')); }
     finally {
       controls.forEach((control, index) => { control.disabled = disabled[index]; });
       batchDialogSubmitting = false;
@@ -2375,8 +2390,8 @@ async function bulkUpdateLibrary(action) {
     } else if (action === 'delete') {
       const visible = new Set(state.libraryResults.map((record) => record.url));
       const hidden = urls.filter((url) => !visible.has(url)).length;
-      if (!await confirmUIAction(t('bulkDeleteCountConfirm', { count: urls.length, hidden }))) return;
-      await ImageCollectorDB.deleteImages(urls); state.librarySelected.clear(); showToast(t('bulkDeleteDone'), { kind: 'success' });
+      if (!await confirmUIAction(t('bulkDeleteCountConfirm', { count: urls.length, hidden }), () => ImageCollectorDB.deleteImages(urls))) return;
+      state.librarySelected.clear(); showToast(t('bulkDeleteDone'), { kind: 'success' });
     }
     await refreshLibraryData();
   } catch { showToast(t('bulkActionFailed')); }
@@ -2398,13 +2413,12 @@ async function loadStorageStats() {
 }
 
 async function clearLocalLibrary() {
-  if (!await confirmUIAction(t('clearLibraryConfirm'))) return;
-  try { await ImageCollectorDB.clearLibrary(); state.librarySelected.clear(); await refreshLibraryData(); await loadStorageStats(); showToast(t('libraryCleared'), { kind: 'success' }); } catch { showToast(t('clearLibraryFailed')); }
+  if (!await confirmUIAction(t('clearLibraryConfirm'), () => ImageCollectorDB.clearLibrary())) return;
+  try { state.librarySelected.clear(); await refreshLibraryData(); await loadStorageStats(); showToast(t('libraryCleared'), { kind: 'success' }); } catch { showToast(t('clearLibraryFailed')); }
 }
 
 async function resetExtensionSettings() {
-  if (!await confirmUIAction(t('resetSettingsConfirm'))) return;
-  await chrome.storage.local.clear();
+  if (!await confirmUIAction(t('resetSettingsConfirm'), () => chrome.storage.local.clear())) return;
   showToast(t('settingsReset'), { kind: 'success' });
   setTimeout(() => window.location.reload(), 250);
 }
@@ -3363,8 +3377,7 @@ function closePreview() {
   state.previewIndex = -1;
   renderPreviewNavigation();
   const resource = [...document.querySelectorAll('.wb-resource-card')].find((node) => node.dataset.resourceUrl === previewReturnResource);
-  const target = previewReturnFocus?.isConnected ? previewReturnFocus : resource?.querySelector('.thumbnail-wrap');
-  (target || els.pageViewButton)?.focus({ preventScroll: true });
+  restoreInteractionFocus(previewReturnFocus, resource?.querySelector('.thumbnail-wrap'));
   previewReturnFocus = null; previewReturnResource = null;
 }
 
@@ -5050,16 +5063,6 @@ function createCard(image) {
   checkbox.addEventListener('change', () => {
     if (checkbox.checked) state.selected.add(image.id); else state.selected.delete(image.id);
     render();
-  });
-  card.addEventListener('click', (event) => {
-    if (event.target.closest('button, input, .thumbnail-wrap')) return;
-    checkbox.click();
-  });
-  card.addEventListener('keydown', (event) => {
-    if (event.target.closest('button, input, .thumbnail-wrap')) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    checkbox.click();
   });
   const savedRecord = state.libraryRecords.get(image.url);
   const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `card-favorite${savedRecord?.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = savedRecord?.favorite ? t('removeFavorite') : t('favoriteImage'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', savedRecord?.favorite ? 'true' : 'false');

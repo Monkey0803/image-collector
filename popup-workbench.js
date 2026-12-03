@@ -209,14 +209,14 @@ function decorateResourceCard(card, image, library) {
     const shell = document.createElement('div'); shell.className = 'thumbnail-shell';
     wrap.before(shell); shell.append(wrap, download); download.classList.add('single-download');
   }
+  const toggle = (event) => {
+    if (event.type === 'keydown' ? event.target !== card : event.target.closest('button, input, select, textarea, a, details, .thumbnail-wrap')) return;
+    if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault(); card.querySelector('input[type="checkbox"]').click();
+  };
+  card.addEventListener('click', toggle); card.addEventListener('keydown', toggle);
   if (library) {
     card.tabIndex = 0; card.setAttribute('role', 'group'); card.setAttribute('aria-label', fileName(image.url));
-    const toggle = (event) => {
-      if (event.target.closest('button, input, select, details, .thumbnail-wrap')) return;
-      if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
-      event.preventDefault(); card.querySelector('input[type="checkbox"]').click();
-    };
-    card.addEventListener('click', toggle); card.addEventListener('keydown', toggle);
     const editor = document.createElement('details'); editor.className = 'wb-card-edit';
     const summary = document.createElement('summary'); summary.textContent = WorkbenchUI.label(state.language, 'mediaDetails'); editor.append(summary);
     for (const node of [...card.children]) if (node.matches('.tag-list, .card-collection, .tag-editor')) editor.append(node);
@@ -301,12 +301,30 @@ function reconcileResourceGrid(grid, records, library = false) {
 }
 
 // One focus and positioning implementation for every application overlay.
+function isInteractionTargetAvailable(node) {
+  if (!node?.isConnected || node.disabled || node.closest('[inert], [hidden]') || !node.getClientRects().length || getComputedStyle(node).visibility === 'hidden') return false;
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    if (parent.tagName === 'DETAILS' && !parent.open && !parent.querySelector(':scope > summary')?.contains(node)) return false;
+  }
+  return true;
+}
+
+function restoreInteractionFocus(trigger, fallback = null) {
+  let menu = trigger?.closest('details:not([open])');
+  while (menu && !isInteractionTargetAvailable(menu.querySelector(':scope > summary'))) menu = menu.parentElement?.closest('details:not([open])');
+  const activeDialog = !els.batchActionModal.hidden ? els.batchActionModal : !els.previewModal.hidden ? els.previewModal : null;
+  const target = [trigger, menu?.querySelector(':scope > summary'), fallback,
+    activeDialog?.querySelector('button:not(:disabled)'), document.querySelector('.view-tab.active')].find(isInteractionTargetAvailable);
+  target?.focus();
+}
+
 function trapDialogFocus(modal, event) {
   const controls = [...modal.querySelectorAll('button, input, select, textarea, summary, video[controls], [tabindex="0"]')]
-    .filter((node) => !node.disabled && !node.closest('[inert]') && node.getClientRects().length);
+    .filter(isInteractionTargetAvailable);
   const first = controls[0]; const last = controls.at(-1);
   if (!first) { event.preventDefault(); return; }
-  if (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) { event.preventDefault(); last.focus(); }
+  if (!controls.includes(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+  else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
 

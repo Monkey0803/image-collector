@@ -1,0 +1,20 @@
+PASS: real scanner populated 18 cards
+PASS: hidden selection and file/ZIP actions use the displayed range
+PASS: thumbnail keyboard preview, focus trap, and focus return
+PASS: library hidden selection, complete filter reset, editor drafts/focus survive refresh
+PASS: task categories, dated history, stable settings labels
+PASS: keyboard tabs, view scroll restoration, 1000-result selection and batched rendering
+PASS: mixed image/video grid, video quick filter and real MP4 preview
+PASS: actual saved file and ZIP entry bytes match synthetic source
+PASS: pending native browser download survives actual worker termination/restart
+PASS: cancellation preserves unsubmitted items and clearing history preserves completion
+PASS: failed protected video retries with original Referer, type and filename options
+PASS: native IndexedDB task pagination includes old failures beyond 50 records
+PASS: task paging UI, stable older page on insertion, full-history report and retry all
+PASS: 5000 native IndexedDB resources share one read, skip analysis, retain cards, invalidate snapshots across contexts
+Library measurements: {"count":5019,"originalCount":19,"seedMs":733.8000000119209,"firstRefreshMs":152.19999998807907,"cachedRefreshMs":19.599999994039536,"searchMs":36.10000002384186,"searchResults":11,"selectionMs":5.199999988079071,"loadMoreMs":59.5,"loaded":240,"sameCardAfterSelect":true,"sameCardAfterLoad":true,"imageReadsBeforeChange":1,"duplicateCalls":0,"similarCalls":0,"zeroAnalysisMs":43.69999998807907,"cachedAnalysisMs":0.10000002384185791,"cacheIdentity":true,"exactOnly":true,"changedSnapshot":true,"changedTag":true}
+PASS: 60 layout combinations, two-column defaults, enlarged text, compact/reduced motion grid persistence and primary-action contrast
+PASS: UI contract {"layouts":200,"stressLayouts":180,"dialogs":4,"themes":["light","dark"]}, theme switching, focus/inert, nested dialogs, form validation, menu and toast avoidance
+PASS: AGENTS follow-up ["preview preserves existing and successive memberships; concurrent panel/worker deltas survive","site and smart-rule field errors persist; local save failure retains draft and retry creates one rule","cloud failure preserves local commit; sync retry uses latest settings","delete confirmation reports total and hidden selection; cancel preserves resources","scrolling a menu anchor out of its panel closes the menu","shared SVG icons replace glyph controls and shortcuts use a platform modifier"]
+PASS: interaction recovery ["page/library card, favorite, download and checkbox keyboard actions remain independent","configuration import publishes only after persistence; retained file retries and invalid JSON has persistent feedback","cancel returns focus to the visible cleanup menu summary","cleanup, selected delete, clear history/library and settings reset retain failed confirmation and recover without uncaught errors","smart rule toggle preserves focus; failed delete retains data; cancel/retry and final deletion restore a visible action","missing preview trigger restores the current view entry"]
+Artifacts: /tmp/collector-ui-interactions-verified

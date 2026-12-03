@@ -1,0 +1,10 @@
+{
+  "passed": [
+    "page/library card, favorite, download and checkbox keyboard actions remain independent",
+    "configuration import publishes only after persistence; retained file retries and invalid JSON has persistent feedback",
+    "cancel returns focus to the visible cleanup menu summary",
+    "cleanup, selected delete, clear history/library and settings reset retain failed confirmation and recover without uncaught errors",
+    "smart rule toggle preserves focus; failed delete retains data; cancel/retry and final deletion restore a visible action",
+    "missing preview trigger restores the current view entry"
+  ]
+}

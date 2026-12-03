@@ -8,6 +8,7 @@ const os = require('node:os');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const { verifyReliability, waitForBrowser } = require('./browser-reliability-checks.cjs');
+const { verifyInteractionRecovery } = require('./browser-interaction-checks.cjs');
 const { verifyAgentsFollowup } = require('./browser-agents-checks.cjs');
 const { verifyUIContract } = require('./browser-ui-checks.cjs');
 const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
@@ -310,6 +311,7 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
 
     await verifyUIContract({ page, source, output });
     await verifyAgentsFollowup({ page, context, output });
+    await verifyInteractionRecovery({ page, output });
 
     // Capture the main result and settings views for visual review.
     await page.setViewportSize({ width: 400, height: 900 });
