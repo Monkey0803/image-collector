@@ -8,6 +8,7 @@ const os = require('node:os');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const { verifyReliability, waitForBrowser } = require('./browser-reliability-checks.cjs');
+const { verifyUIContract } = require('./browser-ui-checks.cjs');
 const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
 
 (async () => {
@@ -295,6 +296,8 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
       assert.equal(await page.locator('#sortSelect').evaluate((node) => getComputedStyle(node).backgroundRepeat), 'no-repeat');
     }
     console.log(`PASS: ${layoutChecks} layout combinations, two-column defaults, enlarged text, compact/reduced motion grid persistence and primary-action contrast`);
+
+    await verifyUIContract({ page, source, output });
 
     // Capture the main result and settings views for visual review.
     await page.setViewportSize({ width: 400, height: 900 });

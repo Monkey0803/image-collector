@@ -12,6 +12,7 @@ extract_dir="$project_dir/dist/image-collector-$version"
 required_files=(
   manifest.json
   popup.html
+  ui-tokens.css
   popup.css
   popup.js
   popup-workbench.js

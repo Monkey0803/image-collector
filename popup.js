@@ -228,6 +228,8 @@ let languageTouched = false;
 let previewLoadToken = 0;
 let interactionReady = false;
 let batchDialogResolver = null;
+let batchDialogSubmit = null;
+let batchDialogSubmitting = false;
 let batchDialogAction = '';
 let batchDialogReturnFocus = null;
 let browserTextScaleTabId = null;
@@ -240,7 +242,7 @@ function measureDefaultWebFontSize() {
   // preference. The probe is removed immediately and does not read page data.
   const probe = document.createElement('span');
   probe.textContent = 'M';
-  probe.style.cssText = 'position:fixed !important;left:-9999px !important;top:-9999px !important;visibility:hidden !important;pointer-events:none !important;font-family:sans-serif !important;font-size:medium !important;line-height:normal !important;';
+  probe.className = 'text-scale-probe';
   document.documentElement.append(probe);
   const fontSize = Number.parseFloat(getComputedStyle(probe).fontSize);
   probe.remove();
@@ -929,17 +931,17 @@ function bindEvents() {
     }
     showToast(state.syncSettings ? t('syncEnabled') : t('syncDisabled'));
   });
-  on(els.saveSyncSettings, 'click', async () => { if (await saveRuleConfiguration()) showToast(t('syncSaved')); });
+  on(els.saveSyncSettings, 'click', async () => { if (await saveRuleConfiguration()) showToast(t('syncSaved'), { kind: 'success' }); });
   on(els.newCollection, 'click', createNewCollection);
   on(els.exportLibrary, 'click', exportLibraryData);
   on(els.importLibrary, 'click', () => els.importLibraryFile?.click());
   on(els.importLibraryFile, 'change', importLibraryData);
   on(els.clearHistory, 'click', async () => {
-    if (!window.confirm(t('clearHistoryConfirm'))) return;
+    if (!await confirmUIAction(t('clearHistoryConfirm'))) return;
     try {
       await ImageCollectorDB.clearHistory();
       await loadHistory();
-      showToast(t('historyCleared'));
+      showToast(t('historyCleared'), { kind: 'success' });
     } catch { showToast(t('historyClearFailed')); }
   });
   on(els.retryMetadata, 'click', () => retryMissingMetadata());
@@ -1114,7 +1116,7 @@ function bindEvents() {
   on(els.batchActionForm, 'submit', (event) => { event.preventDefault(); confirmBatchActionDialog(); });
   on(els.batchActionCancel, 'click', () => closeBatchActionDialog());
   on(els.batchActionClose, 'click', () => closeBatchActionDialog());
-  on(els.batchActionModal, 'click', (event) => { if (event.target.matches('[data-close-batch-action]')) closeBatchActionDialog(); });
+  // Input dialogs require an explicit cancel action; the backdrop never discards input.
   on(els.batchActionTagInput, 'input', clearBatchActionError);
   on(els.batchActionCollectionSelect, 'change', clearBatchActionError);
   on(els.closePreview, 'click', closePreview);
@@ -1124,7 +1126,7 @@ function bindEvents() {
   on(els.previewCopyCandidates, 'click', copyPreviewCandidates);
   on(els.previewOpenSource, 'click', () => { const url = state.preview?.frameUrl || state.preview?.pageUrl; if (url) chrome.tabs.create({ url }); });
   on(els.previewDownload, 'click', () => { if (state.preview) downloadImages([state.preview], false); });
-  on(els.previewEditTags, 'click', async () => { if (!state.preview) return; const result = await openBatchActionDialog('tag', 1); if (result) await setImageTags(state.preview, [...(state.preview.tags || []), result.tag]); });
+  on(els.previewEditTags, 'click', async () => { if (!state.preview) return; const image = state.preview; await openBatchActionDialog('tag', 1, { submit: async ({ tag }) => { if (!await setImageTags(image, [...(image.tags || []), tag])) throw new Error('tag-save'); } }); });
   on(els.previewCollectionSelect, 'change', () => { if (state.preview) setImageCollections(state.preview, [...(state.preview.collectionIds || []), els.previewCollectionSelect.value].filter(Boolean)); });
   on(els.retryPreview, 'click', () => { if (state.preview) loadPreviewWithFallback(state.preview, { retry: true }); });
   on(els.openPreviewPage, 'click', () => {
@@ -1137,6 +1139,7 @@ function bindEvents() {
   on(els.zoomOut, 'click', () => changePreviewZoom(-.25));
   on(els.zoomReset, 'click', () => { state.previewZoom = 1; updatePreviewZoom(); });
   document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented) return;
     if (!els.batchActionModal.hidden) {
       if (event.key === 'Escape') { event.preventDefault(); closeBatchActionDialog(); }
       else if (event.key === 'Tab') trapBatchActionFocus(event);
@@ -1263,10 +1266,10 @@ function renderDuplicateGroups() {
 
 async function cleanupLibraryMode(mode) {
   const labels = { invalid: t('cleanupInvalidLabel'), unfavorited: t('cleanupUnfavoritedLabel'), duplicates: t('cleanupDuplicatesLabel') };
-  if (!window.confirm(t('cleanupConfirm', { label: labels[mode] || mode }))) return;
+  if (!await confirmUIAction(t('cleanupConfirm', { label: labels[mode] || mode }))) return;
   try {
     const result = await ImageCollectorDB.cleanupImages(mode, state.duplicateStrategy);
-    state.librarySelected.clear(); await refreshLibraryData(); showToast(t('cleanupDone', { count: result.count || 0 }));
+    state.librarySelected.clear(); await refreshLibraryData(); showToast(t('cleanupDone', { count: result.count || 0 }), { kind: 'success' });
   } catch { showToast(t('bulkActionFailed')); }
 }
 
@@ -1428,7 +1431,7 @@ async function saveScanRules() {
     scanVideoPosters: els.scanVideoPosters?.checked,
     includeIframes: els.includeIframes?.checked
   });
-  if (await saveRuleConfiguration()) { showToast(t('scanRulesSaved')); await scanPage(); }
+  if (await saveRuleConfiguration()) { showToast(t('scanRulesSaved'), { kind: 'success' }); await scanPage(); }
 }
 
 function exportScanConfiguration() {
@@ -1517,7 +1520,7 @@ async function saveSiteAdapter() {
   const nextAdapters = [...state.siteAdapters];
   if (existingIndex >= 0) nextAdapters[existingIndex] = adapter; else nextAdapters.push(adapter);
   state.siteAdapters = normalizeSiteAdapters(nextAdapters);
-  if (await saveRuleConfiguration()) { clearSiteAdapterForm(); renderSiteAdapters(); showToast(t('siteAdapterSaved')); await scanPage(); }
+  if (await saveRuleConfiguration()) { clearSiteAdapterForm(); renderSiteAdapters(); showToast(t('siteAdapterSaved'), { kind: 'success' }); await scanPage(); }
 }
 
 function renderSmartCollectionOptions(records = [...state.libraryRecords.values()]) {
@@ -1751,7 +1754,7 @@ async function saveSmartCollection() {
   closeSmartCollectionEditor();
   renderSmartCollectionManager();
   await refreshLibraryData();
-  showToast(t('smartRuleSaved'));
+  showToast(t('smartRuleSaved'), { kind: 'success' });
 }
 
 function renderSmartCollectionManager() {
@@ -1781,7 +1784,7 @@ async function handleSmartCollectionListClick(event) {
   const action = actionButton.dataset.smartAction;
   if (action === 'edit') { openSmartCollectionEditor(rule); return; }
   if (action === 'delete') {
-    if (!window.confirm(t('deleteSmartCollectionConfirm'))) return;
+    if (!await confirmUIAction(t('deleteSmartCollectionConfirm'))) return;
     state.smartCollections = state.smartCollections.filter((entry) => entry.id !== rule.id);
     if (state.librarySmartCollection === 'rule:' + rule.id) state.librarySmartCollection = '';
   } else if (action === 'toggle') {
@@ -1993,7 +1996,7 @@ async function copyFilteredImageUrls() {
   if (!urls.length) { showToast(t('noUrlsToCopy')); return; }
   try {
     await navigator.clipboard.writeText(urls.join('\n'));
-    showToast(t('urlsCopied', { count: urls.length }));
+    showToast(t('urlsCopied', { count: urls.length }), { kind: 'success' });
   } catch {
     showToast(t('copyFailed'));
   }
@@ -2003,42 +2006,50 @@ function clearBatchActionError() {
   if (!els.batchActionError) return;
   els.batchActionError.hidden = true;
   els.batchActionError.textContent = '';
+  els.batchActionTagInput?.removeAttribute('aria-invalid');
+  els.batchActionCollectionSelect?.removeAttribute('aria-invalid');
 }
 
 function showBatchActionError(message) {
   if (!els.batchActionError) return;
   els.batchActionError.hidden = false;
   els.batchActionError.textContent = message;
+  (['tag', 'text'].includes(batchDialogAction) ? els.batchActionTagInput : els.batchActionCollectionSelect)?.setAttribute('aria-invalid', 'true');
 }
 
 function closeBatchActionDialog(result = null) {
-  if (!els.batchActionModal || els.batchActionModal.hidden) return;
+  if (!els.batchActionModal || els.batchActionModal.hidden || batchDialogSubmitting) return;
   const resolve = batchDialogResolver;
   const returnFocus = batchDialogReturnFocus;
   batchDialogResolver = null;
+  batchDialogSubmit = null;
   batchDialogAction = '';
   batchDialogReturnFocus = null;
   els.batchActionModal.hidden = true;
+  syncModalPresentation();
   clearBatchActionError();
-  if (returnFocus?.isConnected) returnFocus.focus();
+  (returnFocus?.isConnected && !returnFocus.closest('[inert]') ? returnFocus : els.pageViewButton)?.focus({ preventScroll: true });
   if (resolve) resolve(result);
 }
 
-function openBatchActionDialog(action, count) {
-  if (!els.batchActionModal) return Promise.resolve(null);
+function openBatchActionDialog(action, count, options = {}) {
+  if (!els.batchActionModal || batchDialogSubmitting) return Promise.resolve(null);
   closeBatchActionDialog();
   batchDialogAction = action;
+  batchDialogSubmit = options.submit || null;
   batchDialogReturnFocus = document.activeElement;
-  setText(els.batchActionTitle, action === 'tag' ? t('pageTagDialogTitle') : t('pageArchiveDialogTitle'));
-  setText(els.batchActionDescription, t('batchDialogSelected', { count }));
-  setText(els.batchActionTagLabel, t('batchDialogTagLabel'));
+  setText(els.batchActionTitle, options.title || (action === 'tag' ? t('pageTagDialogTitle') : t('pageArchiveDialogTitle')));
+  setText(els.batchActionDescription, options.description ?? t('batchDialogSelected', { count }));
+  setText(els.batchActionTagLabel, options.title || t('batchDialogTagLabel'));
   setText(els.batchActionCollectionLabel, t('batchDialogCollectionLabel'));
   setText(els.batchActionCancel, t('batchDialogCancel'));
   setText(els.batchActionConfirm, t('batchDialogConfirm'));
-  els.batchActionTagField.hidden = action !== 'tag';
+  els.batchActionConfirm.classList.toggle('danger', action === 'confirm');
+  els.batchActionTagField.hidden = !['tag', 'text'].includes(action);
+  els.batchActionTagInput.maxLength = action === 'tag' ? 40 : 1024;
   els.batchActionCollectionField.hidden = action !== 'collection';
   els.batchActionTagInput.value = '';
-  els.batchActionTagInput.placeholder = t('batchDialogTagPlaceholder');
+  els.batchActionTagInput.placeholder = action === 'tag' ? t('batchDialogTagPlaceholder') : '';
   els.batchActionCollectionSelect.replaceChildren();
   if (action === 'collection') {
     const placeholder = document.createElement('option');
@@ -2056,41 +2067,59 @@ function openBatchActionDialog(action, count) {
   }
   clearBatchActionError();
   els.batchActionModal.hidden = false;
+  syncModalPresentation();
   requestAnimationFrame(() => {
-    if (action === 'tag') els.batchActionTagInput.focus();
+    if (els.batchActionModal.hidden || batchDialogAction !== action) return;
+    if (action === 'confirm') els.batchActionCancel.focus();
+    else if (['tag', 'text'].includes(action)) els.batchActionTagInput.focus();
     else els.batchActionCollectionSelect.focus();
   });
   return new Promise((resolve) => { batchDialogResolver = resolve; });
 }
 
-function trapBatchActionFocus(event) {
-  const focusable = [...els.batchActionModal.querySelectorAll('button, input, select')]
-    .filter((element) => !element.hidden && !element.disabled && element.offsetParent !== null);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
+async function confirmUIAction(description, submit = null) {
+  return await openBatchActionDialog('confirm', 0, { title: t('batchDialogConfirm'), description, submit }) === true;
 }
 
-function confirmBatchActionDialog() {
-  if (!batchDialogResolver) return;
-  if (batchDialogAction === 'tag') {
-    const tag = els.batchActionTagInput.value.trim();
-    if (!tag) { showBatchActionError(t('batchDialogTagRequired')); els.batchActionTagInput.focus(); return; }
-    closeBatchActionDialog({ tag: tag.slice(0, 40) });
-    return;
-  }
-  if (batchDialogAction === 'collection') {
+async function promptUIValue(title, description = '', submit = null) {
+  const result = await openBatchActionDialog('text', 0, { title, description, submit: submit ? ({ value }) => submit(value) : null });
+  return result?.value ?? null;
+}
+
+function trapBatchActionFocus(event) {
+  trapDialogFocus(els.batchActionModal, event);
+}
+
+async function confirmBatchActionDialog() {
+  if (!batchDialogResolver || batchDialogSubmitting) return;
+  let result;
+  if (batchDialogAction === 'confirm') result = true;
+  else if (['text', 'tag'].includes(batchDialogAction)) {
+    const value = els.batchActionTagInput.value.trim();
+    if (!value) { showBatchActionError(WorkbenchUI.label(state.language, 'inputRequired')); els.batchActionTagInput.focus(); return; }
+    result = batchDialogAction === 'tag' ? { tag: value.slice(0, 40) } : { value };
+  } else if (batchDialogAction === 'collection') {
     const collection = state.collections.find((item) => item.id === els.batchActionCollectionSelect.value);
     if (!collection) { showBatchActionError(t('batchDialogCollectionRequired')); els.batchActionCollectionSelect.focus(); return; }
-    closeBatchActionDialog({ collection });
+    result = { collection };
+  } else return;
+  if (batchDialogSubmit) {
+    batchDialogSubmitting = true;
+    els.batchActionForm.setAttribute('aria-busy', 'true');
+    const controls = [...els.batchActionModal.querySelectorAll('button, input, select')];
+    const disabled = controls.map((control) => control.disabled);
+    controls.forEach((control) => { control.disabled = true; });
+    let succeeded = false;
+    try { await batchDialogSubmit(result); succeeded = true; }
+    catch { showBatchActionError(WorkbenchUI.label(state.language, 'submitFailed')); }
+    finally {
+      controls.forEach((control, index) => { control.disabled = disabled[index]; });
+      batchDialogSubmitting = false;
+      els.batchActionForm.setAttribute('aria-busy', 'false');
+    }
+    if (!succeeded) { (els.batchActionTagField.hidden ? els.batchActionCancel : els.batchActionTagInput).focus(); return; }
   }
+  closeBatchActionDialog(result);
 }
 
 async function bulkUpdateCurrentPage(action) {
@@ -2105,19 +2134,17 @@ async function bulkUpdateCurrentPage(action) {
     if (action === 'favorite') {
       updates = { favorite: true };
     } else if (action === 'tag') {
-      const result = await openBatchActionDialog('tag', urls.length);
+      const result = await openBatchActionDialog('tag', urls.length, { submit: ({ tag }) => ImageCollectorDB.bulkUpsertAndUpdateImages(images, (record) => ({ tags: [...new Set([...(record.tags || []), tag])] })) });
       if (!result) return;
-      updates = (record) => ({ tags: [...new Set([...(record.tags || []), result.tag])] });
     } else if (action === 'collection') {
       state.collections = await ImageCollectorDB.listCollections();
       if (!state.collections.length) { showToast(t('createCollectionFirst')); return; }
-      const result = await openBatchActionDialog('collection', urls.length);
+      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.bulkUpsertAndUpdateImages(images, (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), collection.id])] })) });
       if (!result) return;
-      updates = (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), result.collection.id])] });
     } else {
       return;
     }
-    await ImageCollectorDB.bulkUpsertAndUpdateImages(images, updates);
+    if (updates) await ImageCollectorDB.bulkUpsertAndUpdateImages(images, updates);
     if (action === 'favorite') {
       showToast(t('pageFavoriteDone', { count: urls.length }));
     } else if (action === 'tag') {
@@ -2303,27 +2330,21 @@ async function bulkUpdateLibrary(action) {
       await ImageCollectorDB.bulkUpdateImages(urls, { favorite: true });
       showToast(t('bulkFavoriteDone'));
     } else if (action === 'tag') {
-      const tag = window.prompt(t('bulkTagPrompt'));
-      if (!tag?.trim()) return;
-      const cleanTag = tag.trim().slice(0, 40);
-      await ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: [...new Set([...(record.tags || []), cleanTag])] }));
+      const tag = await promptUIValue(t('bulkTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: [...new Set([...(record.tags || []), value.slice(0, 40)])] })));
+      if (!tag) return;
       showToast(t('bulkTagDone'));
     } else if (action === 'remove-tag') {
-      const tag = window.prompt(t('removeTagPrompt'));
-      if (!tag?.trim()) return;
-      const cleanTag = tag.trim();
-      await ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: (record.tags || []).filter((item) => item !== cleanTag) }));
+      const tag = await promptUIValue(t('removeTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: (record.tags || []).filter((item) => item !== value) })));
+      if (!tag) return;
       showToast(t('bulkRemoveTagDone'));
     } else if (action === 'collection') {
       state.collections = await ImageCollectorDB.listCollections();
       if (!state.collections.length) { showToast(t('createCollectionFirst')); return; }
-      const names = state.collections.map((collection, index) => `${index + 1}. ${collection.name}`).join('\n');
-      const choice = Number(window.prompt(`${t('bulkCollectionPrompt')}\n${names}`));
-      const collection = state.collections[choice - 1]; if (!collection) return;
-      await ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), collection.id])] }));
+      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), collection.id])] })) });
+      if (!result) return;
       showToast(t('bulkCollectionDone'));
     } else if (action === 'delete') {
-      if (!window.confirm(t('bulkDeleteConfirm'))) return;
+      if (!await confirmUIAction(t('bulkDeleteConfirm'))) return;
       await ImageCollectorDB.deleteImages(urls); state.librarySelected.clear(); showToast(t('bulkDeleteDone'));
     }
     await refreshLibraryData();
@@ -2346,27 +2367,25 @@ async function loadStorageStats() {
 }
 
 async function clearLocalLibrary() {
-  if (!window.confirm(t('clearLibraryConfirm'))) return;
+  if (!await confirmUIAction(t('clearLibraryConfirm'))) return;
   try { await ImageCollectorDB.clearLibrary(); state.librarySelected.clear(); await refreshLibraryData(); await loadStorageStats(); showToast(t('libraryCleared')); } catch { showToast(t('clearLibraryFailed')); }
 }
 
 async function resetExtensionSettings() {
-  if (!window.confirm(t('resetSettingsConfirm'))) return;
+  if (!await confirmUIAction(t('resetSettingsConfirm'))) return;
   await chrome.storage.local.clear();
   showToast(t('settingsReset'));
   setTimeout(() => window.location.reload(), 250);
 }
 
 async function createNewCollection() {
-  const name = window.prompt(t('newCollectionPrompt'));
-  if (!name?.trim()) return;
-  try {
-    const collection = await ImageCollectorDB.createCollection(name);
-    state.libraryCollection = collection.id;
-    await refreshLibraryData();
-    notifyCollectionsChanged();
-    showToast(t('collectionCreated'));
-  } catch { showToast(t('collectionCreateFailed')); }
+  let collection;
+  const name = await promptUIValue(t('newCollectionPrompt'), '', async (value) => { collection = await ImageCollectorDB.createCollection(value); });
+  if (!name || !collection) return;
+  state.libraryCollection = collection.id;
+  await refreshLibraryData();
+  notifyCollectionsChanged();
+  showToast(t('collectionCreated'), { kind: 'success' });
 }
 
 async function exportLibraryData() {
@@ -2970,7 +2989,7 @@ function showPreviewUnavailable(container, image) {
   // Videos cannot be shown through a static <img>; say so explicitly instead
   // of the misleading generic "preview unavailable" copy.
   if (isAnimatedVideoRecord(image)) {
-    button.textContent = `▶ ${t('formatVideo')}`;
+    button.replaceChildren(WorkbenchUI.icon('play'), document.createTextNode(t('formatVideo')));
     button.classList.add('video-thumbnail-fallback');
     button.title = t('videoThumbnailHint');
   } else {
@@ -2979,8 +2998,7 @@ function showPreviewUnavailable(container, image) {
   }
   button.addEventListener('click', (event) => { event.stopPropagation(); openPreview(image); });
   container.replaceChildren(button);
-  container.style.color = '#9ba4ac';
-  container.style.fontSize = 'calc(10px * var(--browser-text-scale, 1))';
+  container.classList.add('thumbnail-unavailable');
 }
 
 // 动图缩略图标记：视频格式无法用静态 <img> 呈现首帧，用角标提示可播放。
@@ -3150,7 +3168,7 @@ function renderPreviewDetails(image) {
   if (els.previewCollectionSelect) { els.previewCollectionSelect.replaceChildren(); const none = document.createElement('option'); none.value = ''; none.textContent = t('addToCollection'); els.previewCollectionSelect.append(none); state.collections.forEach((collection) => { const option = document.createElement('option'); option.value = collection.id; option.textContent = collection.name; els.previewCollectionSelect.append(option); }); }
 }
 
-async function copyText(value) { try { await navigator.clipboard.writeText(String(value || '')); showToast(t('copySuccess')); } catch { showToast(t('copyFailed')); } }
+async function copyText(value) { try { await navigator.clipboard.writeText(String(value || '')); showToast(t('copySuccess'), { kind: 'success' }); } catch { showToast(t('copyFailed')); } }
 function copyPreviewCandidates() { if (state.preview) copyText(previewCandidates(state.preview).concat(state.preview.candidateUrls || []).filter((url, i, arr) => arr.indexOf(url) === i).join('\n')); }
 
 function openPreviewFromList(image) {
@@ -3162,6 +3180,7 @@ function openPreviewFromList(image) {
   previewReturnResource = image.url;
   updatePreviewFavorite();
   els.previewModal.hidden = false;
+  syncModalPresentation();
   els.closePreview.focus();
 }
 
@@ -3299,6 +3318,7 @@ function openPreviewLegacy(image) {
   els.previewMeta.textContent = `${image.width && image.height ? `${image.width} × ${image.height}px` : t('unknownSize')} · ${formatLabel(image.format)}${image.original ? ` · ${t('original')}` : ''}`;
   updatePreviewZoom();
   els.previewModal.hidden = false;
+  syncModalPresentation();
   loadPreviewWithFallback(image);
   els.closePreview.focus();
 }
@@ -3307,6 +3327,7 @@ function closePreview() {
   previewLoadToken += 1;
   releasePreviewObjectUrl();
   els.previewModal.hidden = true;
+  syncModalPresentation();
   els.previewImage.removeAttribute('src');
   els.previewImage.hidden = false;
   els.previewImage.onerror = null;
@@ -4549,10 +4570,11 @@ function currentFilterPreset() {
 }
 
 async function saveFilterPreset() {
-  const name = window.prompt(t('filterPresetPrompt'));
-  if (!name?.trim()) return;
-  state.filterPresets.push({ id: `filter-${Date.now()}`, name: name.trim().slice(0, 40), ...currentFilterPreset() });
-  await chrome.storage.local.set({ filterPresets: state.filterPresets });
+  const name = await promptUIValue(t('filterPresetPrompt'), '', async (value) => {
+    const presets = [...state.filterPresets, { id: `filter-${Date.now()}`, name: value.slice(0, 40), ...currentFilterPreset() }];
+    await chrome.storage.local.set({ filterPresets: presets }); state.filterPresets = presets;
+  });
+  if (!name) return;
   renderPresets();
   showToast(t('presetSaved'));
 }
@@ -4580,10 +4602,11 @@ async function deleteFilterPreset() {
 async function saveSelectionPreset() {
   const urls = selectedImages().map((image) => image.url);
   if (!urls.length) { showToast(t('selectBeforeSave')); return; }
-  const name = window.prompt(t('selectionPresetPrompt'));
-  if (!name?.trim()) return;
-  state.selectionPresets.push({ id: `selection-${Date.now()}`, name: name.trim().slice(0, 40), urls });
-  await chrome.storage.local.set({ selectionPresets: state.selectionPresets });
+  const name = await promptUIValue(t('selectionPresetPrompt'), '', async (value) => {
+    const presets = [...state.selectionPresets, { id: `selection-${Date.now()}`, name: value.slice(0, 40), urls }];
+    await chrome.storage.local.set({ selectionPresets: presets }); state.selectionPresets = presets;
+  });
+  if (!name) return;
   renderPresets(); showToast(t('presetSaved'));
 }
 
@@ -5467,6 +5490,8 @@ function updateSearchPlaceholder() {
 }
 
 function applyLanguage() {
+  els.zoomIn?.setAttribute('aria-label', state.language === 'en' ? 'Zoom in' : '放大');
+  els.zoomOut?.setAttribute('aria-label', state.language === 'en' ? 'Zoom out' : '缩小');
   document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-CN';
   setText(els.initGateLabel, t('initializing'));
   setText(els.shortcutHint, t('shortcutHint'));
@@ -5795,7 +5820,13 @@ function updateScanStatus() {
 }
 function fileName(url) { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || 'image'); } catch { return 'image'; } }
 function getDomainLetter(url) { try { return new URL(url).hostname.replace(/^www\./, '').slice(0, 1).toUpperCase() || '◎'; } catch { return '◎'; } }
-function showToast(message) { clearTimeout(state.toastTimer); els.toast.textContent = message; els.toast.classList.add('show'); state.toastTimer = setTimeout(() => els.toast.classList.remove('show'), 3200); }
+function showToast(message, { kind = 'info' } = {}) {
+  clearTimeout(state.toastTimer);
+  els.toast.textContent = message;
+  updateToastPosition();
+  els.toast.classList.add('show');
+  state.toastTimer = setTimeout(() => els.toast.classList.remove('show'), kind === 'success' ? 3000 : 5000);
+}
 
 // Keep the size slider label in KB while preserving the existing px labels.
 function displayLimit(axis, value, side) {

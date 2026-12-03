@@ -1,0 +1,18 @@
+PASS: real scanner populated 18 cards
+PASS: hidden selection and file/ZIP actions use the displayed range
+PASS: thumbnail keyboard preview, focus trap, and focus return
+PASS: library hidden selection, complete filter reset, editor drafts/focus survive refresh
+PASS: task categories, dated history, stable settings labels
+PASS: keyboard tabs, view scroll restoration, 1000-result selection and batched rendering
+PASS: mixed image/video grid, video quick filter and real MP4 preview
+PASS: actual saved file and ZIP entry bytes match synthetic source
+PASS: pending native browser download survives actual worker termination/restart
+PASS: cancellation preserves unsubmitted items and clearing history preserves completion
+PASS: failed protected video retries with original Referer, type and filename options
+PASS: native IndexedDB task pagination includes old failures beyond 50 records
+PASS: task paging UI, stable older page on insertion, full-history report and retry all
+PASS: 5000 native IndexedDB resources share one read, skip analysis, retain cards, invalidate snapshots across contexts
+Library measurements: {"count":5019,"originalCount":19,"seedMs":370.90000000596046,"firstRefreshMs":42.29999998211861,"cachedRefreshMs":7.800000011920929,"searchMs":5.0999999940395355,"searchResults":11,"selectionMs":1.2000000178813934,"loadMoreMs":11.5,"loaded":240,"sameCardAfterSelect":true,"sameCardAfterLoad":true,"imageReadsBeforeChange":1,"duplicateCalls":0,"similarCalls":0,"zeroAnalysisMs":15.5,"cachedAnalysisMs":0.09999999403953552,"cacheIdentity":true,"exactOnly":true,"changedSnapshot":true,"changedTag":true}
+PASS: 60 layout combinations, two-column defaults, enlarged text, compact/reduced motion grid persistence and primary-action contrast
+PASS: UI contract {"layouts":200,"stressLayouts":180,"dialogs":4,"themes":["light","dark"]}, theme switching, focus/inert, nested dialogs, form validation, menu and toast avoidance
+Artifacts: /tmp/collector-ui-qa-final

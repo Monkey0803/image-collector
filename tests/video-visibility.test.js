@@ -17,9 +17,9 @@ const sniffer = read('video-sniffer.js');
 const core = read('video-core.js');
 const worker = read('service-worker.js');
 
-test('sniff panel is a non-shrinking flex item so it stays visible', () => {
-  assert.match(css, /\.video-sniff-panel\s*\{[^}]*flex:\s*0\s+0\s+auto/,
-    'video-sniff-panel must set flex: 0 0 auto to avoid being squeezed to zero height');
+test('sniff panel remains in the scrollable page content', () => {
+  assert.match(css, /#pageView[^}]*min-height: var\(--size-control\); overflow: auto/);
+  assert.match(css, /\.video-sniff-panel \{/);
   assert.ok(html.includes('id="videoSniffPanel"'));
 });
 

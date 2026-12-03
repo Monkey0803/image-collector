@@ -15,6 +15,7 @@ function currentDownloadScope() {
 function initWorkbench() {
   if (workbenchInitialized) return;
   workbenchInitialized = true;
+  initOverlayPresentation();
   const navigation = document.querySelector('.view-switcher');
   navigation.setAttribute('role', 'tablist');
   const tabs = [...navigation.querySelectorAll('.view-tab')];
@@ -63,7 +64,10 @@ function initWorkbench() {
   }
   document.querySelector('#refreshButton > span')?.replaceChildren(WorkbenchUI.icon('refresh'));
   document.querySelectorAll('.search-box > span').forEach((span) => { if (span.textContent.trim() === '⌕') span.replaceChildren(WorkbenchUI.icon('search')); });
-  document.querySelector('#closePreview')?.replaceChildren(WorkbenchUI.icon('close'));
+  for (const selector of ['#closePreview', '#batchActionClose', '#onboardingClose']) document.querySelector(selector)?.replaceChildren(WorkbenchUI.icon('close'));
+  document.querySelector('#pageIcon')?.replaceChildren(WorkbenchUI.icon('page'));
+  document.querySelectorAll('.video-quick-icon').forEach((node) => node.replaceChildren(WorkbenchUI.icon('play')));
+  for (const [id, icon] of [['previewPrevious', 'previous'], ['previewNext', 'next'], ['zoomOut', 'minus'], ['zoomIn', 'plus']]) document.getElementById(id)?.replaceChildren(WorkbenchUI.icon(icon));
   const previewDetails = document.querySelector('#previewDetails');
   previewDetails.append(document.querySelector('.preview-actions'));
   for (const id of ['previewCopyCandidates', 'previewOpenSource', 'previewEditTags', 'previewCollectionSelect']) previewDetails.append(document.getElementById(id));
@@ -193,9 +197,18 @@ function decorateResourceCard(card, image, library) {
   wrap.setAttribute('aria-label', `${WorkbenchUI.label(state.language, 'preview')} ${fileName(image.url)}`);
   wrap.addEventListener('click', (event) => { if (event.target === wrap) { event.stopPropagation(); openPreview(image); } });
   wrap.addEventListener('keydown', (event) => { if (event.target !== wrap || !['Enter', ' '].includes(event.key)) return; event.preventDefault(); event.stopPropagation(); openPreview(image); });
+  if (wrap.dataset.animated === 'true') {
+    const marker = document.createElement('span'); marker.className = 'animated-marker'; marker.setAttribute('aria-hidden', 'true');
+    marker.append(WorkbenchUI.icon('play')); wrap.append(marker);
+  }
   const favorite = card.querySelector('.card-favorite, .library-favorite');
   favorite?.replaceChildren(WorkbenchUI.icon('star'));
-  card.querySelector('.single-download, .library-card-actions button:last-child')?.replaceChildren(WorkbenchUI.icon('tasks'));
+  const download = card.querySelector('.single-download, .library-card-actions button:last-child');
+  download?.replaceChildren(WorkbenchUI.icon('tasks'));
+  if (download) {
+    const shell = document.createElement('div'); shell.className = 'thumbnail-shell';
+    wrap.before(shell); shell.append(wrap, download); download.classList.add('single-download');
+  }
   if (library) {
     card.tabIndex = 0; card.setAttribute('role', 'group'); card.setAttribute('aria-label', fileName(image.url));
     const toggle = (event) => {
@@ -247,12 +260,9 @@ function restoreResourceFocus(grid, saved) {
   (target || card || grid.closest('section')?.querySelector('input, button'))?.focus({ preventScroll: true });
 }
 function trapPreviewFocus(event) {
-  const focusable = [...els.previewModal.querySelectorAll('button, input, select, summary, video[controls], [tabindex="0"]')].filter((node) => !node.disabled && node.getClientRects().length);
-  const first = focusable[0]; const last = focusable.at(-1);
-  if (!first) return;
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  trapDialogFocus(els.previewModal, event);
 }
+
 function updatePreviewFavorite() {
   if (!state.preview) return;
   const button = document.querySelector('#previewFavorite');
@@ -288,4 +298,77 @@ function reconcileResourceGrid(grid, records, library = false) {
     card.classList.toggle('selected', selected);
     card.querySelector('input[type="checkbox"]').checked = selected;
   });
+}
+
+// One focus and positioning implementation for every application overlay.
+function trapDialogFocus(modal, event) {
+  const controls = [...modal.querySelectorAll('button, input, select, textarea, summary, video[controls], [tabindex="0"]')]
+    .filter((node) => !node.disabled && !node.closest('[inert]') && node.getClientRects().length);
+  const first = controls[0]; const last = controls.at(-1);
+  if (!first) { event.preventDefault(); return; }
+  if (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+
+function syncModalPresentation() {
+  const active = !els.batchActionModal.hidden ? els.batchActionModal : !els.previewModal.hidden ? els.previewModal : null;
+  // Dialogs are siblings of the view content, so inert never disables the active dialog.
+  for (const node of document.querySelector('.app-shell').children) node.inert = Boolean(active && node !== active && node !== els.toast);
+  if (active) document.querySelectorAll('.tool-group[open]').forEach((node) => { node.open = false; });
+  updateToastPosition();
+}
+
+function uiSpacing(name) { return Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0; }
+
+function updateToastPosition() {
+  if (!els.toast) return;
+  const active = !els.batchActionModal.hidden ? els.batchActionModal.querySelector('.batch-action-actions')
+    : !els.previewModal.hidden ? els.previewModal.querySelector('.preview-footer') : document.querySelector('#workbenchDownload');
+  const rect = active?.getClientRects().length ? active.getBoundingClientRect() : null;
+  const inset = uiSpacing('--space-4'); const gap = uiSpacing('--space-3');
+  const bottom = rect ? Math.max(inset, innerHeight - rect.top + gap) : inset;
+  els.toast.style.setProperty('--toast-bottom', `${Math.min(bottom, innerHeight - inset)}px`);
+}
+
+function positionToolMenu(details) {
+  const menu = details.querySelector('.tool-group-content');
+  if (!details.open || !menu) return;
+  const anchor = details.querySelector('summary').getBoundingClientRect();
+  const gap = uiSpacing('--space-1'); const inset = uiSpacing('--space-2');
+  const below = Math.max(0, innerHeight - anchor.bottom - gap - inset);
+  const above = Math.max(0, anchor.top - gap - inset);
+  const down = menu.scrollHeight <= below || below >= above;
+  const available = down ? below : above;
+  menu.style.setProperty('--menu-height', `${available}px`);
+  const height = Math.min(menu.scrollHeight, available);
+  const left = Math.max(inset, Math.min(anchor.left, innerWidth - menu.getBoundingClientRect().width - inset));
+  menu.style.setProperty('--menu-left', `${left}px`);
+  menu.style.setProperty('--menu-top', `${down ? anchor.bottom + gap : anchor.top - gap - height}px`);
+}
+
+function initOverlayPresentation() {
+  const refresh = () => {
+    updateToastPosition();
+    document.querySelectorAll('.tool-group[open]').forEach(positionToolMenu);
+  };
+  const observer = new ResizeObserver(refresh);
+  for (const node of document.querySelectorAll('#workbenchDownload, .preview-footer, .batch-action-actions')) observer.observe(node);
+  window.addEventListener('resize', refresh);
+  document.addEventListener('scroll', refresh, true);
+  document.addEventListener('toggle', (event) => {
+    if (!event.target.matches('.tool-group')) return;
+    const details = event.target;
+    details.querySelector('summary').setAttribute('aria-expanded', String(details.open));
+    if (details.open) {
+      document.querySelectorAll('.tool-group[open]').forEach((other) => { if (other !== details) other.open = false; });
+      positionToolMenu(details);
+    }
+  }, true);
+  document.addEventListener('click', (event) => {
+    document.querySelectorAll('.tool-group[open]').forEach((details) => { if (!details.contains(event.target)) details.open = false; });
+  });
+  document.addEventListener('keydown', (event) => {
+    const details = document.querySelector('.tool-group[open]');
+    if (event.key === 'Escape' && details) { event.preventDefault(); details.open = false; details.querySelector('summary').focus(); }
+  }, true);
 }

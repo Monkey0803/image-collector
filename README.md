@@ -420,6 +420,7 @@ Chrome 不会像 Chrome Web Store 那样自动更新通过“加载已解压的�
 download_image/
 ├── manifest.json       # Chrome Manifest V3 配置、权限和扩展入口
 ├── popup.html          # 侧边栏页面结构（兼容 popup 命名）
+├── ui-tokens.css       # 共享设计变量（基础、语义和组件）
 ├── popup.css           # 侧边栏 UI 样式、布局和交互状态
 ├── popup-workbench.js  # 五视图交互与共享控件集成
 ├── workbench-core.js   # 可独立测试的选择范围与任务筛选
@@ -429,6 +430,7 @@ download_image/
 ├── library-analysis.js # 按快照缓存的重复及相似分组
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
 ├── download-lifecycle.js # 浏览器下载状态跟踪与恢复
+├── AGENTS.md           # 项目开发与 UI 约定
 ├── youtube-core.js     # YouTube 公共播放元数据校验与音视频配对
 ├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
 ├── dash-core.js        # 静态 DASH 清单、时间线和轨道解析
@@ -955,6 +957,7 @@ Chrome does not automatically update extensions installed through **Load unpacke
 download_image/
 ├── manifest.json       # Manifest V3 configuration, permissions, and entry points
 ├── popup.html          # Side panel page structure (kept with the popup filename)
+├── ui-tokens.css       # Shared primitive, semantic, and component design tokens
 ├── popup.css           # Side panel layout, styling, and interaction states
 ├── popup-workbench.js  # Five-view presentation integration
 ├── workbench-core.js   # Pure selection and task helpers
@@ -964,6 +967,7 @@ download_image/
 ├── library-analysis.js # Snapshot-cached duplicate and similarity groups
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
 ├── download-lifecycle.js # Browser download lifecycle and recovery
+├── AGENTS.md           # Project development and UI conventions
 ├── youtube-core.js     # Public YouTube player metadata validation and track pairing
 ├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
 ├── dash-core.js        # Static DASH manifest, timeline, and track parsing

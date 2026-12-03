@@ -9,6 +9,7 @@ const manifest = JSON.parse(read('manifest.json'));
 const html = read('popup.html');
 const popup = read('popup.js');
 const css = read('popup.css');
+const tokens = read('ui-tokens.css');
 const library = read('library.js');
 const worker = read('service-worker.js');
 const todo = read('TODO.md');
@@ -515,7 +516,7 @@ test('the active multi-tab scope is visible in the top bar', () => {
   assert.match(popup, /function render\(\) \{\n  const savedFocus = rememberResourceFocus\(els.grid\);\n  updateMetadataNotice\(\);\n  updateScopeIndicator\(\);/);
   assert.match(popup, /scopeSelectedShort/);
   assert.match(popup, /scopeWindowShort/);
-  assert.match(read('popup.css'), /\.scope-indicator\[hidden\] \{ display: none; \}/);
+  assert.match(css, /\[hidden\] \{ display: none !important; \}/);
 });
 
 test('the first screen puts the results before secondary setup panels', () => {
@@ -545,7 +546,7 @@ test('the first screen puts the results before secondary setup panels', () => {
   }
   // the grid absorbs the leftover height instead of being capped to a viewport fraction
   assert.match(css, /\.app-shell \{[^}]*height: 100dvh/);
-  assert.match(css, /#libraryView \.image-grid \{[^}]*max-height: none/);
+  assert.doesNotMatch(css, /\.(?:image-grid|library-grid)[^{]*\{[^}]*max-height:/);
 });
 
 test('platform original-URL upgrade is wired for X/Twitter size variants', () => {
@@ -621,8 +622,9 @@ test('animated images play in the preview via a dedicated <video> element', () =
   // Animated thumbnails carry a play badge and both card builders mark them.
   assert.match(popup, /function markAnimatedThumbnail\(wrap, image\)/);
   assert.equal((popup.match(/markAnimatedThumbnail\(wrap, (image|record)\)/g) || []).length >= 2, true);
-  assert.match(css, /\.thumbnail-wrap\[data-animated="true"\]::before/);
-  assert.match(css, /\.preview-stage \.preview-video\[hidden\] \{ display: none; \}/);
+  assert.match(read('popup-workbench.js'), /wrap\.dataset\.animated === 'true'/);
+  assert.match(css, /\.animated-marker/);
+  assert.match(css, /\[hidden\] \{ display: none !important; \}/);
 });
 
 test('Instagram CDN images are scanned and downloaded with the required referer', () => {
@@ -699,14 +701,15 @@ test('text scale follows the active tab zoom without scaling the whole panel', (
   assert.match(popup, /chrome\.tabs\.getZoom/);
   assert.match(popup, /onZoomChange/);
   assert.match(read('popup.css'), /html \{[^}]*font-size: medium/s);
-  assert.match(read('popup.css'), /--browser-text-scale: 1/);
-  assert.match(read('popup.css'), /font-size: calc\(10px \* var\(--browser-text-scale, 1\)\)/);
+  assert.match(tokens, /--browser-text-scale: 1/);
+  assert.match(tokens, /--font-body: calc\(13px \* var\(--browser-text-scale\)\)/);
   assert.doesNotMatch(read('popup.css'), /body \{[^}]*zoom:/s);
 });
 
 test('workbench layout shares responsive grids and keeps navigation discoverable', () => {
-  assert.match(css, /--wb-thumb-min: calc\(128px \* var\(--browser-text-scale, 1\)\)/);
-  assert.match(css, /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, var\(--wb-thumb-min\)\), 1fr\)\)/);
+  assert.match(tokens, /--size-grid-standard: 128px/);
+  assert.match(tokens, /--grid-min: calc\(var\(--size-grid-standard\) \* var\(--browser-text-scale\)\)/);
+  assert.match(css, /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, var\(--grid-min\)\), 1fr\)\)/);
   assert.match(css, /\.view-tab \.view-tab-text \{ display: inline; white-space: normal;/);
   assert.match(css, /\.results-heading::before \{[^}]*order: 5/s);
   assert.match(popup, /function setScanStatusText/);
@@ -758,33 +761,25 @@ test('preview dialog keeps metadata scrollable and action buttons reachable', ()
   for (const id of ['previewCopyCandidates', 'previewOpenSource', 'previewDownload', 'previewEditTags', 'previewCollectionSelect']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(css, /\.preview-dialog \{[^}]*display: flex; flex-direction: column;[^}]*max-height: calc\(100vh - 32px\)/);
-  assert.match(css, /\.preview-body \{[^}]*min-height: 0; overflow-y: auto;/);
+  assert.match(css, /\.preview-dialog, \.batch-action-dialog \{[^}]*max-height: calc\(100dvh - var\(--space-6\)\)/);
+  assert.match(css, /\.preview-body, \.batch-action-body \{[^}]*min-height: 0; overflow-y: auto;/);
   assert.match(css, /\.preview-footer \{[^}]*flex: 0 0 auto;/);
-  assert.match(css, /\.preview-details \{[^}]*padding: 12px 16px 16px;/);
-  assert.match(css, /\.preview-details dd \{[^}]*-webkit-line-clamp: 3;/);
-  assert.match(css, /\.candidate-url \{[^}]*-webkit-line-clamp: 2;/);
+  assert.match(css, /\.preview-details \{[^}]*padding: var\(--space-3\) var\(--space-4\)/);
+  assert.match(css, /\.preview-details dd, \.candidate-url \{ overflow-wrap: anywhere;/);
   // Clamped values remain available in full on hover.
   assert.match(popup, /dd\.title = String\(value \|\| ''\)/);
   assert.match(popup, /button\.title = url;/);
 });
 
-test('library controls use equal columns so select arrows align and the threshold label stays on one line', () => {
-  assert.match(css, /\.library-controls \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 10px;/);
-  assert.doesNotMatch(css, /\.library-controls #librarySmartCollection \{ grid-column: 1 \/ -1; \}/);
-  assert.match(css, /\.threshold-box \{ grid-column: 1 \/ -1; min-width: 0; \}/);
-  assert.match(css, /\.threshold-box span \{[^}]*white-space: nowrap;/);
+test('library controls wrap and keep field widths within the container', () => {
+  assert.match(css, /\.library-controls \{ display: flex; flex-wrap: wrap;/);
+  assert.match(css, /\.library-controls > select \{ flex: 1 1 var\(--size-grid-small\)/);
+  assert.match(css, /\.threshold-box \{ width: 100%;/);
 });
 
-test('all dropdowns keep an inset arrow and breathing room from labels', () => {
-  // A project-wide spacing audit found native select arrows flush against the
-  // control edge, crowding adjacent columns. Draw one inset chevron everywhere.
-  assert.match(css, /appearance: none;/);
-  assert.match(css, /padding-right: 22px;/);
-  assert.match(css, /background-position: right 8px center;/);
-  for (const group of ['.library-controls select', '.sort-control select', '.download-settings select', '.multi-page-scope select', '.preview-detail-actions select']) {
-    assert.match(css, new RegExp(`${group.replace('.', '\\.')}[\\s\\S]*?appearance: none;`));
-  }
-  assert.match(css, /:root\[data-theme="dark"\] \.library-controls select/);
-  assert.match(css, /\.download-settings select \{[^}]*border: 1px solid/);
+test('all dropdowns share the same inset arrow and theme tokens', () => {
+  assert.match(css, /select \{ appearance: none; padding-right: var\(--space-8\)/);
+  assert.match(css, /background-position: right var\(--space-2\) center/);
+  assert.match(css, /background-image: var\(--select-arrow\)/);
+  assert.match(tokens, /:root\[data-theme="dark"\] \{[^}]*--select-arrow:/s);
 });

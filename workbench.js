@@ -2,7 +2,7 @@
 const WorkbenchUI = (() => {
   const messages = {
     zh: {
-      streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
+      submitFailed: '保存失败，输入已保留，请重试。', inputRequired: '请输入内容', streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
       selected: '下载选中', results: '下载当前结果', items: '项', hidden: '项被筛选隐藏',
       keepVisible: '仅保留当前结果', clearSelection: '清除选择', viewTasks: '查看任务',
       scope: '采集范围', filters: '筛选', advancedFilters: '更多筛选', libraryManage: '集合与数据管理',
@@ -17,7 +17,7 @@ const WorkbenchUI = (() => {
       clearLibraryFilters: '查看全部素材', page: '当前页面', library: '素材库', history: '历史', tasks: '任务', settings: '设置'
     },
     en: {
-      streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
+      submitFailed: 'Could not save. Your input is preserved; try again.', inputRequired: 'Enter a value', streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
       selected: 'Download selected', results: 'Download results', items: 'items', hidden: 'hidden by filters',
       keepVisible: 'Keep visible only', clearSelection: 'Clear selection', viewTasks: 'View tasks',
       scope: 'Capture scope', filters: 'Filters', advancedFilters: 'More filters', libraryManage: 'Collections & data',
@@ -42,6 +42,11 @@ const WorkbenchUI = (() => {
     star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',
     search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
     refresh: '<path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/>',
+    play: '<path d="m9 5 10 7-10 7z"/>',
+    previous: '<path d="m15 5-7 7 7 7"/>',
+    next: '<path d="m9 5 7 7-7 7"/>',
+    minus: '<path d="M5 12h14"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>'
   };
   function icon(name) {
@@ -80,6 +85,9 @@ const WorkbenchUI = (() => {
         const range = label(language, scope.selected ? 'selected' : 'results');
         submit.textContent = `${range}${format === 'zip' ? ' ZIP' : ''} · ${suffix}`;
         submit.disabled = busy || !scope.targets.length;
+        submit.setAttribute('aria-busy', String(busy));
+        submit.setAttribute('aria-describedby', 'downloadScopeDescription');
+        host.querySelector('.wb-scope').id = 'downloadScopeDescription';
         host.querySelector('.wb-scope').textContent = scope.selected ? `${range} · ${suffix}` : label(language, 'noSelection');
         const streamNote = host.querySelector('.wb-stream-note');
         streamNote.hidden = !scope.targets.some((item) => item.videoSniffed && item.sniffKind === 'manifest');

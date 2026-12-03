@@ -1,0 +1,158 @@
+/* AGENTS.md is the design contract. Raw visual values belong only here. */
+:root {
+  /* Primitives */
+  --white: #fff;
+  --slate-50: #f4f6f8;
+  --slate-100: #f1f4f5;
+  --slate-200: #dfe7eb;
+  --slate-600: #5e6b76;
+  --slate-900: #17202a;
+  --night-50: #edf4f6;
+  --night-200: #b5c2ca;
+  --night-600: #3a4b56;
+  --night-800: #1d2932;
+  --night-900: #17232b;
+  --night-950: #11191f;
+  --orange-600: #b94729;
+  --orange-700: #983b23;
+  --orange-800: #b84222;
+  --orange-200: #ffab8e;
+  --green-700: #167347;
+  --green-200: #76d6a2;
+  --amber-800: #855600;
+  --amber-200: #f4ca72;
+  --red-700: #b42318;
+  --red-200: #ffb4ab;
+  --blue-700: #245bb2;
+  --blue-200: #a9c7ff;
+  --space-0: 0px;
+  --space-micro: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --border-width: 1px;
+  --focus-width: 2px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-dialog: 16px;
+  --radius-full: 999px;
+  --browser-text-scale: 1;
+  --font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-title: calc(18px * var(--browser-text-scale));
+  --font-heading: calc(14px * var(--browser-text-scale));
+  --font-body: calc(13px * var(--browser-text-scale));
+  --font-helper: calc(12px * var(--browser-text-scale));
+  --font-badge: calc(11px * var(--browser-text-scale));
+  --line-title: calc(26px * var(--browser-text-scale));
+  --line-body: calc(20px * var(--browser-text-scale));
+  --line-helper: calc(18px * var(--browser-text-scale));
+  --line-badge: calc(16px * var(--browser-text-scale));
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --size-compact: 32px;
+  --size-control: 36px;
+  --size-summary: 40px;
+  --size-primary: 44px;
+  --size-checkbox: 18px;
+  --size-card-check: 24px;
+  --size-icon: 18px;
+  --size-icon-small: 16px;
+  --size-icon-large: 20px;
+  --size-textarea: 80px;
+  --size-grid-small: 100px;
+  --size-grid-standard: 128px;
+  --size-grid-large: 216px;
+  --size-dialog: 360px;
+  --size-preview: 720px;
+  --size-toast: 400px;
+  --size-menu: 160px;
+  --size-empty: 160px;
+  --size-track: 4px;
+  --size-stage-min: 80px;
+  --size-stage-max: 420px;
+  --size-details-label: 80px;
+  --size-focus-probe: -9999px;
+  --duration-state: 150ms;
+  --duration-overlay: 200ms;
+  --duration-spin: 800ms;
+  --ease-ui: ease-out;
+  --opacity-disabled: .45;
+  --shadow-nav: 0 1px 3px rgb(0 0 0 / 5%);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 14%);
+  --shadow-dialog: 0 20px 50px rgb(0 0 0 / 25%);
+  --z-content: 0;
+  --z-footer: 10;
+  --z-menu: 20;
+  --z-preview: 30;
+  --z-confirm: 40;
+  --z-toast: 50;
+  --z-init: 60;
+  --z-local: 1;
+  --z-local-control: 2;
+  /* Semantic tokens */
+  color-scheme: light;
+  --color-page: var(--slate-50);
+  --color-surface: var(--white);
+  --color-subtle: var(--slate-100);
+  --color-text: var(--slate-900);
+  --color-muted: var(--slate-600);
+  --color-border: var(--slate-200);
+  --color-control-border: var(--color-muted);
+  --color-primary: var(--orange-600);
+  --color-primary-hover: var(--orange-700);
+  --color-on-primary: var(--white);
+  --color-focus: var(--orange-800);
+  --color-success: var(--green-700);
+  --color-warning: var(--amber-800);
+  --color-danger: var(--red-700);
+  --color-destructive-bg: var(--red-700);
+  --color-info: var(--blue-700);
+  --color-backdrop: rgb(0 0 0 / 48%);
+  --color-toast-bg: var(--slate-900);
+  --color-toast-text: var(--white);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%235e6b76' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  /* Component tokens */
+  --page-inset: var(--space-3);
+  --panel-inset: var(--space-3);
+  --grid-gap: var(--space-2);
+  --grid-min: calc(var(--size-grid-standard) * var(--browser-text-scale));
+  --button-bg: var(--color-surface);
+  --button-fg: var(--color-text);
+  --button-radius: var(--radius-control);
+  --card-radius: var(--radius-panel);
+  --dialog-radius: var(--radius-dialog);
+  --overlay-inset: var(--space-3);
+  --footer-max: 44dvh;
+  --preview-stage-height: min(38dvh, var(--size-stage-max));
+  --toast-bottom: var(--space-4);
+  --menu-left: var(--space-2);
+  --menu-top: var(--space-2);
+  --menu-height: calc(100dvh - var(--space-4));
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-page: var(--night-950);
+  --color-surface: var(--night-800);
+  --color-subtle: var(--night-900);
+  --color-text: var(--night-50);
+  --color-muted: var(--night-200);
+  --color-border: var(--night-600);
+  --color-focus: var(--orange-200);
+  --color-success: var(--green-200);
+  --color-warning: var(--amber-200);
+  --color-danger: var(--red-200);
+  --color-info: var(--blue-200);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23b5c2ca' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+}
+:root[data-grid-size="small"] { --grid-min: calc(var(--size-grid-small) * var(--browser-text-scale)); }
+:root[data-grid-size="large"] { --grid-min: calc(var(--size-grid-large) * var(--browser-text-scale)); }
+:root[data-compact="true"] { --page-inset: var(--space-2); --panel-inset: var(--space-2); --grid-gap: var(--space-1); }
+@media (max-width: 360px) { :root { --page-inset: var(--space-2); } }
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-state: 0ms; --duration-overlay: 0ms; }
+}

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Image Collector</title>
+    <link rel="stylesheet" href="ui-tokens.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body aria-busy="true">
@@ -516,7 +517,7 @@
           <div class="preview-body">
             <div class="preview-toolbar">
               <button id="previewPrevious" type="button" aria-label="上一张">‹</button><span id="previewPosition">1 / 1</span><button id="previewNext" type="button" aria-label="下一张">›</button>
-              <button id="zoomOut" type="button">−</button><span id="zoomValue">100%</span><button id="zoomIn" type="button">＋</button><button id="zoomReset" type="button">重置</button>
+              <button id="zoomOut" type="button" aria-label="缩小">−</button><span id="zoomValue">100%</span><button id="zoomIn" type="button" aria-label="放大">＋</button><button id="zoomReset" type="button">重置</button>
             </div>
             <p id="previewMeta" class="preview-meta"></p>
             <div class="preview-actions"><button id="copyImageUrl" class="secondary-button" type="button">复制原图地址</button><button id="openImageUrl" class="primary-button" type="button">在新标签页打开</button></div>
@@ -529,10 +530,12 @@
         <div class="batch-action-backdrop" data-close-batch-action></div>
         <form id="batchActionForm" class="batch-action-dialog">
           <div class="batch-action-header"><div><p class="eyebrow">BATCH ACTION</p><strong id="batchActionTitle">批量操作</strong></div><button id="batchActionClose" class="icon-button light" type="button" aria-label="关闭">×</button></div>
+          <div class="batch-action-body">
           <p id="batchActionDescription" class="batch-action-description">已选择 0 张图片</p>
-          <label id="batchActionTagField" class="batch-action-field"><span id="batchActionTagLabel">标签名称</span><input id="batchActionTagInput" type="text" maxlength="40" autocomplete="off" /></label>
-          <label id="batchActionCollectionField" class="batch-action-field"><span id="batchActionCollectionLabel">目标集合</span><select id="batchActionCollectionSelect"></select></label>
+          <label id="batchActionTagField" class="batch-action-field"><span id="batchActionTagLabel">标签名称</span><input id="batchActionTagInput" aria-describedby="batchActionError" type="text" maxlength="40" autocomplete="off" /></label>
+          <label id="batchActionCollectionField" class="batch-action-field"><span id="batchActionCollectionLabel">目标集合</span><select id="batchActionCollectionSelect" aria-describedby="batchActionError"></select></label>
           <p id="batchActionError" class="batch-action-error" role="alert" hidden></p>
+          </div>
           <div class="batch-action-actions"><button id="batchActionCancel" class="secondary-button" type="button">取消</button><button id="batchActionConfirm" class="primary-button" type="submit">确认</button></div>
         </form>
       </div>

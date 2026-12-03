@@ -171,7 +171,7 @@ test('video cards render a real first-frame thumbnail instead of the placeholder
     'both the result grid and the library must use the shared thumbnail factory'
   );
   assert.match(popup, /if \(thumbnail\.tagName === 'VIDEO'\)/);
-  assert.match(css, /\.thumbnail\.thumbnail-video/);
+  assert.match(css, /\.thumbnail \{[^}]*object-fit: contain/);
 });
 
 test('createThumbnailElement picks video for video media and img otherwise', () => {
