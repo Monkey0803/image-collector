@@ -72,8 +72,15 @@ async function verifyUIContract({ page, source, output }) {
     assert.ok(Math.abs(box.y + box.height / 2 - 240) < 1, 'preview vertically centered');
     assert.equal(await page.locator('#pageView').evaluate((node) => node.inert), true);
     await page.evaluate(() => { document.querySelector('#previewDetails').closest('details').open = true; });
-    const footer = await page.locator('.preview-footer').boundingBox();
-    assert.ok(footer.y + footer.height <= box.y + box.height + 1, 'preview actions remain in dialog');
+    // Expanding metadata may grow/recenter the dialog. Measure both boundaries
+    // in the same layout snapshot rather than comparing against the closed box.
+    const expanded = await modal.evaluate((node) => ({
+      dialog: node.getBoundingClientRect().toJSON(),
+      footer: node.querySelector('.preview-footer').getBoundingClientRect().toJSON()
+    }));
+    const footer = expanded.footer;
+    assert.ok(expanded.dialog.y >= 11 && expanded.dialog.bottom <= 469, `expanded preview bounds ${JSON.stringify(expanded)}`);
+    assert.ok(footer.bottom <= expanded.dialog.bottom + 1, `preview actions remain in expanded dialog ${JSON.stringify(expanded)}`);
     await page.evaluate(() => { showToast('An operation completed'); });
     await page.waitForTimeout(220);
     const toastBox = await page.locator('#toast').boundingBox();
