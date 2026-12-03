@@ -50,18 +50,21 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     context = await chromium.launchPersistentContext(profile, {
       headless: true, channel: 'chromium', executablePath: process.env.CHROMIUM_EXECUTABLE || undefined,
       args: [`--disable-extensions-except=${root}`, `--load-extension=${root}`],
-      viewport: { width: 400, height: 900 }, acceptDownloads: true,
+      locale: 'en-US', viewport: { width: 400, height: 900 }, acceptDownloads: true,
       downloadsPath: path.join(output, 'downloads')
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const id = new URL(worker.url()).host;
-    await worker.evaluate(() => chrome.storage.local.set({ onboardingDismissed: true }));
+    // Start the language-toggle journey in Chinese even on English CI hosts.
+    // The English browser locale also verifies that the saved preference wins.
+    await worker.evaluate(() => chrome.storage.local.set({ onboardingDismissed: true, language: 'zh' }));
     const source = await context.newPage(); await source.goto(`http://127.0.0.1:${server.address().port}`);
     page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => { errors.push(error.message); console.error('PAGE ERROR:', error.message); });
     await page.goto(`chrome-extension://${id}/popup.html`);
     await page.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
+    assert.equal(await page.evaluate(() => state.language), 'zh', 'saved language overrides the browser locale');
     await source.bringToFront(); await page.evaluate(() => scanPage());
     await page.waitForFunction(() => state.images.length === 18 && !els.refresh.disabled);
     assert.equal(await page.locator('#imageGrid > article').count(), 18);
