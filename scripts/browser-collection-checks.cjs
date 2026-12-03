@@ -1,0 +1,189 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { startMediaServer } = require('../tests/helpers/media-server');
+const { waitForBrowser, zipEntries } = require('./browser-reliability-checks.cjs');
+
+async function verifyCollectionWorkflows({ page, context, output, controls, fixtureBase }) {
+  const evidence = {};
+  const png = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(800, 400); const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ea492d'; ctx.fillRect(0, 0, 800, 400);
+    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    return btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+  });
+  controls.staticPng = Buffer.from(png, 'base64');
+  const image = { url: fixtureBase + '/qa-static.png', format: 'png', mime: 'image/png', width: 800, height: 400 };
+  const submit = async (jobId, images, settings = {}, type = 'downloadImages') => {
+    const response = await page.evaluate((message) => chrome.runtime.sendMessage(message), { type, jobId, images, language: 'en', ...settings });
+    assert.equal(response.queued, true);
+    return waitForBrowser(page, async (id) => { const task = await ImageCollectorDB.getDownload(id); return task?.submissionComplete && ['completed', 'partial', 'failed', 'cancelled'].includes(task.status) ? task : null; }, jobId);
+  };
+  const bytesFor = async (record) => {
+    assert.equal(record.status, 'completed', record.error);
+    const filename = await page.evaluate(async (id) => (await chrome.downloads.search({ id }))[0]?.filename, record.browserDownloads[0].id);
+    return fs.readFileSync(filename);
+  };
+  const initial = await submit('p2-original', [image]); const original = await bytesFor(initial);
+  assert.deepEqual(original, controls.staticPng);
+  const skipped = await submit('p2-skip', [image], { skipDownloaded: true });
+  assert.equal(skipped.skipped, 1); assert.equal(skipped.browserDownloads.length, 0);
+  const forced = await submit('p2-force', [image], { skipDownloaded: false }); assert.deepEqual(await bytesFor(forced), original);
+  evidence.deduplication = { skipped: skipped.skipped, forced: forced.browserDownloads.length };
+  const converted = await submit('p2-webp', [image], { skipDownloaded: true, imageFormat: 'webp', imageMaxEdge: 640, filenameTemplate: '{filename}' });
+  const webp = await bytesFor(converted); assert.equal(webp.subarray(8, 12).toString(), 'WEBP');
+  const dimensions = await page.evaluate(async (bytes) => { const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/webp' })); const result = [bitmap.width, bitmap.height]; bitmap.close(); return result; }, [...webp]);
+  assert.deepEqual(dimensions, [640, 320]);
+  fs.writeFileSync(path.join(output, 'p2-converted.webp'), webp);
+  const zipped = await submit('p2-converted-zip', [image], { imageFormat: 'jpeg', imageMaxEdge: 640, filenameTemplate: '{filename}', zipLayout: 'format' }, 'downloadZip');
+  const zip = zipEntries(await bytesFor(zipped)); assert.equal(zip.length, 1); assert.match(zip[0].name, /^jpeg\/.*\.jpg$/);
+  assert.equal(zip[0].bytes.readUInt16BE(0), 0xffd8);
+  const cachedOriginal = await page.evaluate(async (url) => [...new Uint8Array(await (await ImageCollectorDB.getCachedImage(url)).blob.arrayBuffer())], image.url);
+  assert.deepEqual(Buffer.from(cachedOriginal), original);
+  evidence.conversion = { webp: dimensions, jpegZip: zip[0].name, originalCachePreserved: true };
+  const avif = await submit('p2-static-avif', [{ url: fixtureBase + '/qa-static.avif', format: 'avif', mime: 'image/avif', width: 640, height: 320 }], { imageFormat: 'jpeg', imageMaxEdge: 320 });
+  const avifJpeg = await bytesFor(avif);
+  assert.equal(avifJpeg.readUInt16BE(0), 0xffd8);
+  const avifDimensions = await page.evaluate(async (bytes) => { const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' })); const size = [bitmap.width, bitmap.height]; bitmap.close(); return size; }, [...avifJpeg]);
+  assert.deepEqual(avifDimensions, [320, 160]); evidence.conversion.staticAvifToJpeg = avifDimensions;
+  const restoredImage = await page.evaluate(async (image) => {
+    await ImageCollectorDB.upsertImages([image]);
+    const backup = await ImageCollectorDB.exportOfflineBackup();
+    const subset = { ...backup, images: backup.images.filter((item) => item.url === image.url), collections: [], media: backup.media.filter((item) => item.url === image.url), missing: [] };
+    await ImageCollectorDB.deleteImages([image.url]); await ImageCollectorDB.purgeTrash([image.url]);
+    await ImageCollectorDB.importOfflineBackup(subset);
+    return ImageCollectorDB.getImage(image.url);
+  }, image);
+  await context.setOffline(true);
+  try {
+    const offlineFile = await submit('p1-restored-offline-file', [restoredImage]);
+    assert.deepEqual(await bytesFor(offlineFile), original);
+    const offlineZip = await submit('p1-restored-offline-zip', [restoredImage], {}, 'downloadZip');
+    assert.deepEqual(zipEntries(await bytesFor(offlineZip))[0].bytes, original);
+    evidence.offlineRestoration = { fileBytesExact: true, zipBytesExact: true };
+  } finally { await context.setOffline(false); }
+
+  await page.evaluate(() => { switchView('page'); document.querySelector('#linkImportPanel').open = true; });
+  await page.locator('#linkImportInput').fill(`${fixtureBase}/qa-refresh-page\n${image.url}\n${image.url}\n${fixtureBase}/qa-links-fail\nchrome://settings`);
+  await page.locator('#collectLinks').click();
+  await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /失败 1|failed 1/.test(document.querySelector('#linkImportStatus').textContent));
+  assert.equal(await page.locator('#linkImportResults .history-item').count(), 4);
+  assert.match(await page.locator('#linkImportStatus').innerText(), /重复 1|duplicates 1/);
+  controls.linkFail = false;
+  await page.locator('#retryLinks').click();
+  await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /失败 0|failed 0/.test(document.querySelector('#linkImportStatus').textContent));
+  assert.equal(await page.locator('#retryLinks').isDisabled(), true);
+  evidence.batchLinks = { partialFailureAndRetry: true, duplicateCount: 1, invalidCount: 1 };
+  await page.locator('#linkImportInput').fill(`${fixtureBase}/qa-slow-page\n${image.url}?after-stop=1`);
+  await page.locator('#collectLinks').click();
+  const stopDeadline = Date.now() + 15000;
+  while (!controls.hasPending('p2-links') && Date.now() < stopDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(controls.hasPending('p2-links'), true);
+  await page.locator('#cancelLinks').click(); controls.finishSlow('p2-links');
+  await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /已停止|Stopped/.test(document.querySelector('#linkImportStatus').textContent));
+  assert.equal(await page.locator('#linkImportResults .history-item').nth(1).locator('button').count(), 0);
+  await page.locator('#retryLinks').click();
+  await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /成功 2|Succeeded 2/.test(document.querySelector('#linkImportStatus').textContent));
+  evidence.batchLinks.stoppedAndResumed = true;
+  const sourceResult = await page.evaluate(async (base) => {
+    const url = base + '/image-refresh.svg';
+    await ImageCollectorDB.setTags(url, ['keep-me']);
+    const original = await ImageCollectorDB.getImage(url);
+    const refreshed = await CollectorWorkflows.refreshSource(original);
+    let refused = false;
+    try { await CollectorWorkflows.refreshSource({ ...original, url: base + '/unrelated.jpg', contentHash: '' }); } catch { refused = true; }
+    return { candidate: refreshed.originalCandidates[0], tags: (await ImageCollectorDB.getImage(url)).tags, refused };
+  }, fixtureBase);
+  assert.equal(sourceResult.candidate, fixtureBase + '/image-refresh.svg'); assert.ok(sourceResult.tags.includes('keep-me')); assert.equal(sourceResult.refused, true);
+  evidence.sourceRefresh = sourceResult;
+  await page.evaluate(async (base) => {
+    const image = await ImageCollectorDB.getImage(base + '/image-refresh.svg');
+    await ImageCollectorDB.saveDownload({ id: 'p2-refresh-source-task', kind: 'images', status: 'failed', urls: [image.url], images: [image], count: 1, options: { filenameTemplate: 'refreshed_{name}', language: 'zh' }, failedItems: [{ url: image.url, image, code: 'NETWORK', error: 'Injected source failure', stage: 'download' }] });
+    state.taskFilter = 'all'; state.taskPageCursor = null; state.taskPageHistory = []; switchView('tasks'); await loadTasks();
+  }, fixtureBase);
+  const failedTask = page.locator('[data-task-id="p2-refresh-source-task"]');
+  await failedTask.locator('.task-failure-summary > summary').click();
+  await failedTask.locator('.task-failure-list button').click();
+  await page.waitForFunction(() => /已刷新|Source URL refreshed/.test(document.querySelector('[data-task-id="p2-refresh-source-task"]').textContent));
+  await failedTask.getByRole('button', { name: /^重试$|^Retry$/ }).click();
+  const sourceRetryId = await page.evaluate(() => state.downloadJobId);
+  const sourceRetry = await waitForBrowser(page, async (id) => { const record = await ImageCollectorDB.getDownload(id); return record?.status === 'completed' ? record : null; }, sourceRetryId);
+  assert.equal(sourceRetry.options.filenameTemplate, 'refreshed_{name}');
+  assert.equal(sourceRetry.images[0].originalCandidates[0], fixtureBase + '/image-refresh.svg');
+  assert.deepEqual(await bytesFor(sourceRetry), Buffer.from(await page.evaluate(async (url) => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], fixtureBase + '/image-refresh.svg')));
+  evidence.sourceRefresh.failedTaskContextAndNativeRetry = true;
+  await page.evaluate(() => switchView('page'));
+
+  const mediaServer = await startMediaServer();
+  try {
+    await page.locator('#linkImportInput').fill(`${mediaServer.base}/hls/master.m3u8\n${mediaServer.base}/dash/manifest.mpd`);
+    await page.locator('#collectLinks').click();
+    await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && document.querySelectorAll('#linkImportResults .history-item').length === 2);
+    const streamEvidence = [];
+    for (const [index, extension] of [[0, 'm3u8'], [1, 'mpd']]) {
+      await page.locator('#linkImportResults .history-item').nth(index).locator('button').first().click();
+      const id = await page.evaluate(() => state.downloadJobId);
+      const task = await waitForBrowser(page, async (id) => { const task = await ImageCollectorDB.getDownload(id); return task?.submissionComplete && ['completed', 'failed'].includes(task.status) ? task : null; }, id);
+      const bytes = await bytesFor(task);
+      assert.equal(task.images[0].sniffKind, 'manifest');
+      const file = path.join(output, `p2-pasted-${extension}.mp4`); fs.writeFileSync(file, bytes);
+      const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', file], { encoding: 'utf8' });
+      assert.equal(probe.status, 0, probe.stderr); const info = JSON.parse(probe.stdout);
+      assert.ok(info.streams.some((item) => item.codec_type === 'video')); assert.ok(info.streams.some((item) => item.codec_type === 'audio'));
+      const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0', '-f', 'null', '-'], { encoding: 'utf8' });
+      assert.equal(decode.status, 0, decode.stderr); assert.equal(decode.stderr, '');
+      streamEvidence.push({ type: extension, bytes: bytes.length, audioVideoDecoded: true });
+    }
+    const stream = { url: mediaServer.base + '/hls/master.m3u8', videoMedia: true, videoSniffed: true, sniffKind: 'manifest', format: 'm3u8' };
+    await page.evaluate((image) => openPreview(image), stream);
+    await page.locator('#inspectVideoQualities').click();
+    await page.waitForFunction(() => !document.querySelector('#availableVideoQuality').hidden);
+    assert.match(await page.locator('#availableVideoQuality').innerText(), /90p/);
+    await page.locator('#availableVideoQuality').selectOption('0');
+    assert.equal(await page.evaluate(() => state.preview.requestedVideoHeight), 90);
+    await page.keyboard.press('Escape');
+    const response = await page.evaluate((media) => chrome.runtime.sendMessage({ type: 'downloadStream', media: { ...media, requestedVideoHeight: 240 }, jobId: 'p2-unavailable-quality', language: 'en' }), stream);
+    assert.equal(response.queued, true);
+    const unavailable = await waitForBrowser(page, async () => { const task = await ImageCollectorDB.getDownload('p2-unavailable-quality'); return task?.status === 'failed' ? task : null; });
+    assert.equal(unavailable.browserDownloads.length, 0);
+    evidence.streams = streamEvidence; evidence.unavailableQualityRejected = true;
+  } finally { mediaServer.server.closeAllConnections(); await new Promise((resolve) => mediaServer.server.close(resolve)); }
+
+  // UI preferences must reach actual submitted task descriptors.
+  await page.evaluate(() => {
+    for (let node = document.querySelector('#imageOutputFormat'); node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+  });
+  await page.locator('#imageOutputFormat').selectOption('png'); await page.locator('#imageMaxEdge').selectOption('640'); await page.locator('#skipDownloaded').check();
+  assert.equal(await page.evaluate(() => state.outputPreferences.imageFormat), 'png');
+  await page.evaluate((image) => downloadImages([image], false), image);
+  const uiTaskId = await page.evaluate(() => state.downloadJobId);
+  const uiTask = await waitForBrowser(page, async (id) => { const task = await ImageCollectorDB.getDownload(id); return task?.status === 'completed' ? task : null; }, uiTaskId);
+  assert.equal(uiTask.options.imageFormat, 'png'); assert.equal(uiTask.options.imageMaxEdge, 640);
+  const pngFile = await bytesFor(uiTask); assert.deepEqual([...pngFile.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  await page.screenshot({ path: path.join(output, 'p2-links-output.png') });
+  let layouts = 0;
+  for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) for (const width of [320, 360, 400, 540, 600]) for (const height of [480, 900]) for (const scale of [1, 1.5, 2]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(({ language, theme, scale }) => { state.language = language; state.themeMode = theme; applyLanguage(); applyAppearance(); applyBrowserTextScale(scale); }, { language, theme, scale });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    assert.equal(overflow, false, `${language} ${theme} ${width}x${height} text ${scale} controls must fit`);
+    // The two independent scroll regions must keep their primary actions reachable.
+    for (const selector of ['#collectLinks', '#imageOutputFormat', '#videoMaxHeight']) {
+      await page.locator(selector).scrollIntoViewIfNeeded();
+      const box = await page.locator(selector).boundingBox(); assert.ok(box && box.y >= 0 && box.y + box.height <= height + 1, selector);
+    }
+    layouts++;
+  }
+  evidence.newControlLayouts = layouts;
+  evidence.uiPreferences = true;
+  await page.evaluate(async () => {
+    state.outputPreferences = { skipDownloaded: false, imageFormat: 'original', imageMaxEdge: 0, videoMaxHeight: 0 }; await chrome.storage.local.set({ outputPreferences: state.outputPreferences });
+    for (const [id, value] of [['imageOutputFormat', 'original'], ['imageMaxEdge', '0'], ['videoMaxHeight', '0']]) document.querySelector('#' + id).value = value;
+    document.querySelector('#skipDownloaded').checked = false; document.querySelector('#linkImportPanel').open = false;
+    state.language = 'zh'; state.themeMode = 'light'; applyLanguage(); applyAppearance(); applyBrowserTextScale(1);
+  });
+  await page.setViewportSize({ width: 400, height: 900 });
+  fs.writeFileSync(path.join(output, 'p2-workflow-results.json'), JSON.stringify(evidence, null, 2));
+  console.log('PASS: native saved-file dedup/force, real WebP resize/JPEG ZIP, original-cache preservation, pasted-page partial retry, source matching and output controls');
+}
+module.exports = { verifyCollectionWorkflows };

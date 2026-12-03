@@ -278,9 +278,10 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
     sendProgress(jobId, { phase: 'starting', completed: 0, total: 1, failed: 0, percent: 0, detail: workerText(language, 'videoPreparing') });
     const parseManifest = async (url, mime) => {
       const response = await fetchText(url, pageUrl, job);
-      return VideoCore.parsePlaylist(response.text, response.url, mime);
+      return VideoCore.parsePlaylist(response.text, response.url, mime, { maxHeight: media.requestedVideoHeight || settings.videoMaxHeight || 0 });
     };
     let parsed = await parseManifest(manifestUrl, media.contentType);
+    if (media.requestedVideoHeight && parsed.variants?.length && !parsed.variants.some((variant) => variant.height === media.requestedVideoHeight)) throw fail(workerText(language, 'videoNoVariant'), 'stream-variant');
     let audioUrl = '';
     for (let depth = 0; parsed.type === 'master'; depth += 1) {
       if (depth >= 4 || !parsed.best?.url) throw fail(workerText(language, 'videoNoVariant'), 'stream-variant');
@@ -371,13 +372,21 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
   }
 }
 
+async function inspectVariants(media) {
+  const job = { controllers: new Set() };
+  const response = await fetchText(media.url, media.frameUrl || media.pageUrl || '', job);
+  const parsed = VideoCore.parsePlaylist(response.text, response.url, media.contentType || media.mime);
+  if (parsed.error || parsed.encryption === 'unsupported') throw new Error(parsed.error || 'DRM media is unsupported');
+  return (parsed.variants || [{ width: media.width || 0, height: media.height || 0, size: 0 }]).map((variant) => ({ ...variant, url: media.url, sourceUrl: variant.url || media.url }));
+}
+
 // Expose to service-worker.js (same global scope) without polluting window.
 if (typeof globalThis !== 'undefined') {
   globalThis.VideoSniffer = {
     loadVideoSniffState, observeVideoRequest, rememberVideoTabUrl,
     getSniffedVideos, clearSniffedVideos, setVideoSniffing,
     isEnabled: () => videoSniffingEnabled,
-    downloadStreamJob, requestMedia,
+    downloadStreamJob, requestMedia, inspectVariants,
     MAX_STREAM_BYTES
   };
 }

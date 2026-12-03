@@ -105,6 +105,17 @@ YouTube 范围：匿名获取公开视频元数据，不读取或转发账号 Co
 
 下载队列接受请求后立即返回“已提交”，文件、ZIP 和流媒体均以浏览器实际完成保存为成功；后台重启后按持久化下载 ID 恢复，取消时保留未提交资源。重试保留原始候选地址、来源页、媒体类型和下载选项；旧版“已开始”记录归入进行中，不作为成功凭据。任务中心每页 50 项，先筛选再分页，批量失败重试和错误报告覆盖全部失败记录。相似阈值 0 仅匹配相同感知哈希；素材库复用读取快照、按需缓存分析，选择和加载更多复用已有卡片。
 
+### P1–P2 采集与数据安全（当前开发版）
+
+- 素材库“集合与数据管理 → 导出”提供离线备份与恢复，包含素材记录、标签、集合及实际媒体字节；媒体预算 120 MiB，备份文件上限 192 MiB。未缓存项可尝试补齐，最终缺失数量与地址会明确保留。恢复会完整校验媒体 SHA-256 后在单个事务中合并，保留现有媒体和标注；恢复媒体可在断网后预览及下载文件/ZIP。设置、历史和回收站不在此备份中。
+- 普通删除、无效/未收藏/重复清理移入回收站，支持逐项恢复、加载更多和恢复全部；永久删除需要明确确认。清空整个素材库也会清空回收站，回收站占用计入存储统计。
+- 下载设置可勾选“跳过此前已下载的素材”，取消勾选可强制重新下载。仅浏览器确认完成的文件或 ZIP 成员作为依据；不同输出规格与已知不同内容不会被跳过。清空历史也会清除去重凭据。
+- 预览、选中素材和失败任务提供来源刷新，复用标签页扫描和媒体身份匹配；只有唯一匹配才更新候选地址，保留收藏、标签、集合及失败任务重试上下文。无法匹配时保留原记录并说明原因。
+- 当前页面提供批量链接采集，支持最多 500 个 HTTP(S) 页面/媒体链接、重复过滤、无效项反馈、逐项结果、停止及失败重试；页面 hash 路由保留。页面复用现有扫描器，HLS/DASH 链接复用分片合并，采集到的素材可直接下载或在素材库查看。
+- 静态图片支持 PNG/JPEG/WebP 转换与等比缩小；原文件为默认，GIF、APNG、动态 WebP/AVIF 继续保留原文件，JPEG 透明背景铺白。视频提供清晰度上限，预览中可读取实际可用规格及文件大小（未知或估算会标明）；YouTube、HLS、DASH 在下载时重新解析，无法满足所选规格时明确失败。
+
+验证与限制见 [P1–P2 验证记录](docs/qa/2026-12-03-p1-p2/README.md)。
+
 ### 安装方式
 
 当前项目未发布到 Chrome Web Store，需要通过 Chrome 的“加载已解压的扩展程序”安装。
@@ -423,6 +434,13 @@ download_image/
 ├── ui-tokens.css       # 共享设计变量（基础、语义和组件）
 ├── popup.css           # 侧边栏 UI 样式、布局和交互状态
 ├── popup-workbench.js  # 五视图交互与共享控件集成
+├── popup-library-safety.js # 离线备份恢复与回收站交互
+├── popup-collection-workflow.js # 链接采集、来源刷新与输出规格交互
+├── collection-workflow.js # 素材身份、下载去重和链接输入规则
+├── image-transform.js  # 本地静态图片格式转换与等比缩放
+├── library-backup.js   # 版本化备份及媒体字节校验
+├── package.json        # 本地验证命令及开发依赖
+├── package-lock.json   # 数据库测试依赖锁定
 ├── workbench-core.js   # 可独立测试的选择范围与任务筛选
 ├── workbench.js        # 共享图库控件与 SVG 图标
 ├── docs/               # 已确认方案与实施记录
@@ -466,7 +484,7 @@ download_image/
 
 ### 开发和调试
 
-本项目不依赖构建工具或第三方 npm 包，修改文件后可以直接在 Chrome 扩展管理页重新加载。
+扩展运行不依赖构建工具或第三方 npm 包，修改文件后可以直接在 Chrome 扩展管理页重新加载。数据库回归测试使用开发依赖 `fake-indexeddb`，首次运行验证前执行 `npm ci --ignore-scripts`。
 
 媒体候选地址、格式和类型判定统一维护在 `media-core.js`，供侧边栏、后台与注入扫描器复用；页面卡片和素材库卡片共用缩略图创建与加载组件。新增规则优先扩展共享模块，并为纯逻辑或调用边界补充行为测试。
 
@@ -637,6 +655,17 @@ Preview keeps media, navigation, zoom, favorite and download controls prominent;
 
 
 Queue acceptance immediately returns “Submitted”. Files, ZIP archives and streams succeed only after the browser confirms the saved download; persisted download IDs allow recovery after a worker restart, and cancellation preserves unsubmitted resources. Retries retain candidates, source pages, media types and original download options. Legacy “started” records remain active rather than proving success. Tasks are filtered before pagination in pages of 50; bulk retry and failure reports cover all failed records. Similarity threshold 0 matches identical perceptual hashes only. Library reads share a snapshot, analysis is cached on demand, and selection/load-more reuse existing cards.
+### P1–P2 collection and data safety (development build)
+
+- Library data management can export and restore offline backups containing records, tags, collections and real media bytes. The media budget is 120 MiB and the backup file limit is 192 MiB. Missing media can be fetched and remains explicitly listed if unavailable. Restore verifies SHA-256 before one atomic merge, preserving existing media and annotations. Restored media supports offline preview and file/ZIP downloads. Settings, history and the recycle bin are excluded.
+- Normal deletion and cleanup move assets into a recycle bin with individual/all recovery and load-more controls. Permanent deletion requires confirmation; clearing the entire library also clears recycled data. Recycled storage is included in statistics.
+- Download settings can skip previously saved assets or force another download. Only browser-confirmed completed files/ZIP members count; different output settings and known content changes remain eligible. Clearing history clears this evidence too.
+- Preview, selected library assets and failed tasks offer source refresh through the existing scanner. Only a unique identity match updates candidates; annotations and retry context are retained, and unresolved records remain intact.
+- Pasted-link collection accepts up to 500 HTTP(S) page/media URLs, retains page hash routes, reports duplicate/invalid/failed items, and supports stop/retry. Pages reuse the scanner; HLS/DASH reuse segmented downloads. Results can be downloaded directly or viewed in the library.
+- Static images can be converted to PNG/JPEG/WebP and proportionally reduced. Original bytes remain the default; GIF, APNG and animated WebP/AVIF retain their originals. JPEG uses a white background for transparency. Video resolution limits and available quality/file-size inspection reuse YouTube/HLS/DASH parsing; unknown/estimated sizes are labelled and unavailable selections fail explicitly.
+
+See the [P1–P2 validation record](docs/qa/2026-12-03-p1-p2/README.md).
+
 ### Installation
 
 This project is distributed as an unpacked Chrome extension rather than through the Chrome Web Store.
@@ -960,6 +989,13 @@ download_image/
 ├── ui-tokens.css       # Shared primitive, semantic, and component design tokens
 ├── popup.css           # Side panel layout, styling, and interaction states
 ├── popup-workbench.js  # Five-view presentation integration
+├── popup-library-safety.js # Offline backups and recycle-bin interactions
+├── popup-collection-workflow.js # Link collection, source refresh and output controls
+├── collection-workflow.js # Asset identities, completed downloads and link parsing
+├── image-transform.js  # Local static-image conversion and proportional resizing
+├── library-backup.js   # Versioned backups and media byte verification
+├── package.json        # Verification commands and development dependencies
+├── package-lock.json   # Locked database test dependency
 ├── workbench-core.js   # Pure selection and task helpers
 ├── workbench.js        # Shared gallery controls and SVG icons
 ├── docs/               # Approved implementation plans
@@ -1003,7 +1039,7 @@ download_image/
 
 ### Development and debugging
 
-The project has no build step and no third-party npm dependencies. After editing a file, reload the extension from the Chrome extensions page.
+The extension has no build step or third-party runtime npm dependencies. After editing a file, reload it from the Chrome extensions page. Database regression tests use the development dependency `fake-indexeddb`; run `npm ci --ignore-scripts` before the first verification run.
 
 Media candidates, formats, and type rules live in `media-core.js`, shared by the side panel, worker, and injected scanner. Page and library cards use the same thumbnail creation and loading components. Extend shared rules and cover their behavior or integration boundaries when adding support.
 

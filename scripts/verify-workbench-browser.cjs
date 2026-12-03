@@ -12,6 +12,8 @@ const { verifyInteractionRecovery } = require('./browser-interaction-checks.cjs'
 const { verifyAgentsFollowup } = require('./browser-agents-checks.cjs');
 const { verifyUIContract } = require('./browser-ui-checks.cjs');
 const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
+const { verifyLibrarySafety } = require('./browser-safety-checks.cjs');
+const { verifyCollectionWorkflows } = require('./browser-collection-checks.cjs');
 
 (async () => {
   const output = process.env.COLLECTOR_QA_OUTPUT ? path.resolve(process.env.COLLECTOR_QA_OUTPUT) : fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-qa-'));
@@ -19,8 +21,22 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
   const profile = path.join(output, 'profile');
   const errors = [];
   const pendingResponses = new Map();
-  const controls = { allowProtected: false, protectedReferers: [], finishSlow: (key) => { const finish = pendingResponses.get(key); assert.ok(finish, `pending response ${key}`); finish(); } };
+  const controls = { allowProtected: false, protectedReferers: [], linkFail: true, staticPng: null, hasPending: (key) => pendingResponses.has(key), finishSlow: (key) => { const finish = pendingResponses.get(key); assert.ok(finish, `pending response ${key}`); finish(); } };
   const server = http.createServer((req, res) => {
+    if (req.url === '/qa-static.avif') {
+      const bytes = fs.readFileSync(path.join(root, 'tests/fixtures/still.avif'));
+      res.writeHead(200, { 'Content-Type': 'image/avif', 'Content-Length': bytes.length }); res.end(bytes); return;
+    }
+    if (req.url.startsWith('/qa-static.png')) {
+      const bytes = controls.staticPng || fs.readFileSync(path.join(root, 'icons/icon-128.png'));
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': bytes.length }); res.end(bytes); return;
+    }
+    if (req.url === '/qa-links-fail' && controls.linkFail) { res.writeHead(503, { 'Content-Type': 'text/html' }); res.end('<title>Temporary failure</title>Try again'); return; }
+    if (req.url === '/qa-refresh-page') { res.setHeader('Content-Type', 'text/html'); res.end('<title>Refresh source</title><img src="/image-refresh.svg">'); return; }
+    if (req.url === '/qa-slow-page') {
+      res.writeHead(200, { 'Content-Type': 'text/html' }); res.write('<title>Slow collection page</title>');
+      pendingResponses.set('p2-links', () => res.end('<img src="/image-stop.svg">')); res.once('close', () => pendingResponses.delete('p2-links')); return;
+    }
     if (req.url.startsWith('/qa-slow.svg')) {
       const key = new URL(req.url, 'http://localhost').searchParams.get('key');
       const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>');
@@ -70,6 +86,12 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     await page.waitForFunction(() => state.images.length === 18 && !els.refresh.disabled);
     assert.equal(await page.locator('#imageGrid > article').count(), 18);
     console.log('PASS: real scanner populated 18 cards');
+    if (process.env.COLLECTOR_QA_FOCUS === 'p1-p2') {
+      await verifyLibrarySafety({ page, output, fixtureBase: `http://127.0.0.1:${server.address().port}` });
+      await verifyCollectionWorkflows({ page, context, output, controls, fixtureBase: `http://127.0.0.1:${server.address().port}` });
+      assert.deepEqual(errors, []);
+      return;
+    }
 
     // Test counts, selection outside filters, and actual worker download calls.
     // Measure the synchronous selection handler in one browser task. Background
@@ -309,6 +331,8 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     }
     console.log(`PASS: ${layoutChecks} layout combinations, two-column defaults, enlarged text, compact/reduced motion grid persistence and primary-action contrast`);
 
+    await verifyLibrarySafety({ page, output, fixtureBase: `http://127.0.0.1:${server.address().port}` });
+    await verifyCollectionWorkflows({ page, context, output, controls, fixtureBase: `http://127.0.0.1:${server.address().port}` });
     await verifyUIContract({ page, source, output });
     await verifyAgentsFollowup({ page, context, output });
     await verifyInteractionRecovery({ page, output });

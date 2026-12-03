@@ -1995,7 +1995,7 @@ function renderVideoSniffPanel() {
 }
 
 async function downloadSniffedVideo(video, overrides = null) {
-  const settings = MediaCore.downloadOptions(overrides || { saveAs: state.saveAs, conflictAction: state.conflictAction, language: state.language });
+  const settings = MediaCore.downloadOptions(overrides || { ...state.outputPreferences, saveAs: state.saveAs, conflictAction: state.conflictAction, language: state.language });
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   state.downloadJobId = jobId;
   state.hasSubmittedDownload = true;
@@ -2243,6 +2243,7 @@ async function persistScanRecord(scanId, metadata = {}) {
 
 function createLibraryCard(record) {
   const card = document.createElement('article');
+  card.dataset.url = record.url;
   card.className = 'library-card';
   const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'library-card-check'; checkbox.checked = state.librarySelected.has(record.url); checkbox.setAttribute('aria-label', t('selectNamedImage', { name: fileName(record.url) }));
   checkbox.addEventListener('click', (event) => event.stopPropagation());
@@ -2266,6 +2267,7 @@ function createLibraryCard(record) {
   sizeRow.append(size, format);
   const name = document.createElement('span'); name.className = 'card-name'; name.textContent = fileName(record.url); name.title = record.url;
   meta.append(sizeRow, name);
+  globalThis.CollectorWorkflows?.decorate(meta, record);
   const tags = document.createElement('div'); tags.className = 'tag-list';
   record.tags.forEach((tag) => {
     const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'tag-chip'; chip.textContent = tag; chip.title = t('removeTag', { tag });
@@ -2894,7 +2896,7 @@ function renderTasks() {
   }
   updateWorkbench();
   records.forEach((record) => {
-    const item = document.createElement('article'); item.className = 'task-item';
+    const item = document.createElement('article'); item.className = 'task-item'; item.dataset.taskId = record.id;
     const header = document.createElement('div'); header.className = 'task-item-header';
     const title = document.createElement('strong'); title.textContent = record.kind === 'zip' ? t('downloadZip') : t('imageDownload');
     const status = document.createElement('span'); status.className = `task-status ${record.status}`; status.textContent = taskStatusLabel(record.status);
@@ -2914,6 +2916,7 @@ function renderTasks() {
         const code = document.createElement('strong'); code.textContent = String(failure.code || record.errorCode || 'unknown').toUpperCase();
         const message = document.createElement('span'); message.textContent = ' ' + failureMessageForUi(failure, record); message.title = failure.url || '';
         row.append(code, message); list.append(row);
+        globalThis.CollectorWorkflows?.addRefreshAction(row, failure.image || record.images?.find((image) => image.url === failure.url), record);
       });
       if (failedItems.length > 20) {
         const more = document.createElement('span'); more.textContent = t('moreFailures', { count: failedItems.length - 20 }); list.append(more);
@@ -2922,6 +2925,7 @@ function renderTasks() {
     }
     const time = document.createElement('span'); time.textContent = formatDateTime(record.updatedAt || record.createdAt);
     footer.append(time);
+    globalThis.CollectorWorkflows?.addTaskRefreshAction(footer, record);
     if (['queued', 'running', 'paused'].includes(record.status) && record.jobId) {
       const pause = document.createElement('button'); pause.type = 'button'; pause.className = 'subtle-button'; pause.textContent = record.status === 'paused' ? t('resume') : t('pause'); pause.addEventListener('click', () => sendTaskAction(record, record.status === 'paused' ? 'resumeDownload' : 'pauseDownload'));
       const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'subtle-button danger'; cancel.textContent = t('cancel'); cancel.addEventListener('click', () => sendTaskAction(record, 'cancelDownload'));
@@ -3187,6 +3191,7 @@ function updatePreviewContent(image) {
   if (!primaryUrl) return false;
   const isVideo = isAnimatedVideoRecord(image);
   state.preview = image;
+  globalThis.CollectorWorkflows?.previewChanged(image);
   state.previewZoom = 1;
   els.previewImage.alt = image.alt || t('imagePreview');
   els.previewVideo.pause();
@@ -5082,6 +5087,7 @@ function createCard(image) {
   const name = document.createElement('span'); name.className = 'card-name'; name.textContent = image.name || fileName(image.url); name.title = image.url;
   sizeRow.append(size, format);
   meta.append(sizeRow, info, name);
+  globalThis.CollectorWorkflows?.decorate(meta, image);
   const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = t('downloadImage'); single.setAttribute('aria-label', t('downloadImage')); single.replaceChildren(WorkbenchUI.icon('tasks'));
   single.addEventListener('click', (event) => { event.stopPropagation(); downloadImages([image], false); });
   card.append(checkbox, favorite, wrap, meta, single);
@@ -5094,7 +5100,7 @@ function selectedLibraryImages() { return [...state.librarySelected].map((url) =
 function formatLabel(format) { return format === 'other' ? t('other') : (format || 'other').toUpperCase(); }
 
 async function downloadImages(images, asZip, overrides = null) {
-  const settings = MediaCore.downloadOptions(overrides || { saveAs: state.saveAs, zipLayout: state.zipLayout, conflictAction: state.conflictAction, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language });
+  const settings = MediaCore.downloadOptions(overrides || { ...state.outputPreferences, saveAs: state.saveAs, zipLayout: state.zipLayout, conflictAction: state.conflictAction, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language });
   if (!images.length) return;
   // 3.7.1：嗅探到的流媒体（m3u8/mpd）不能当普通文件下载，否则只会得到清单文本。
   // 先按分片合并链路处理这些项，其余（含直链视频）继续走原有图片/文件下载流程。

@@ -1,0 +1,17 @@
+{
+  "rejected": true,
+  "noPartialWrite": true,
+  "restored": {
+    "images": 1,
+    "media": 1,
+    "retainedMedia": 0,
+    "missing": 0,
+    "conflicts": 0
+  },
+  "exactBytes": true,
+  "tags": [
+    "offline-original",
+    "rescanned"
+  ],
+  "retainedBytes": true
+}

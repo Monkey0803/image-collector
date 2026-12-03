@@ -1,0 +1,51 @@
+{
+  "deduplication": {
+    "skipped": 1,
+    "forced": 1
+  },
+  "conversion": {
+    "webp": [
+      640,
+      320
+    ],
+    "jpegZip": "jpeg/qa-static.jpg",
+    "originalCachePreserved": true,
+    "staticAvifToJpeg": [
+      320,
+      160
+    ]
+  },
+  "offlineRestoration": {
+    "fileBytesExact": true,
+    "zipBytesExact": true
+  },
+  "batchLinks": {
+    "partialFailureAndRetry": true,
+    "duplicateCount": 1,
+    "invalidCount": 1,
+    "stoppedAndResumed": true
+  },
+  "sourceRefresh": {
+    "candidate": "http://127.0.0.1:63328/image-refresh.svg",
+    "tags": [
+      "keep-me"
+    ],
+    "refused": true,
+    "failedTaskContextAndNativeRetry": true
+  },
+  "streams": [
+    {
+      "type": "m3u8",
+      "bytes": 124083,
+      "audioVideoDecoded": true
+    },
+    {
+      "type": "mpd",
+      "bytes": 124071,
+      "audioVideoDecoded": true
+    }
+  ],
+  "unavailableQualityRejected": true,
+  "newControlLayouts": 120,
+  "uiPreferences": true
+}

@@ -1,6 +1,7 @@
 /* Bounded static DASH parsing. No DOM dependency: runs in MV3 workers and Node. */
 (function (root) {
   'use strict';
+  const mediaCore = typeof module === 'object' && module.exports ? require('./media-core') : root.MediaCore;
   const LIMIT = 20000;
   const decode = (text) => String(text || '').replace(/&(amp|lt|gt|quot|apos);/g, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[name]);
   const child = (node, name) => node?.children.find((item) => item.name === name);
@@ -109,7 +110,7 @@
     if (!map || !segments.length || segments.length > LIMIT) throw new Error('DASH initialization or segments missing');
     return { type: 'media', kind, map, segments, encryption: 'none', duration, complete: true };
   }
-  function parseMpd(text, url) {
+  function parseMpd(text, url, options = {}) {
     try {
       const mpd = xml(String(text || ''));
       if (!mpd) throw new Error('not an MPD manifest');
@@ -124,13 +125,16 @@
           const mime = rep.attrs.mimeType || adaptation.attrs.mimeType || '';
           const kind = rep.attrs.contentType || adaptation.attrs.contentType || mime.split('/')[0] || 'video';
           if (!['audio', 'video'].includes(kind)) continue;
-          candidates.push({ nodes: [mpd, period, adaptation, rep], kind, bandwidth: Number(rep.attrs.bandwidth || 0) });
+          candidates.push({ nodes: [mpd, period, adaptation, rep], kind, id: rep.attrs.id, height: Number(rep.attrs.height || adaptation.attrs.height || 0), width: Number(rep.attrs.width || adaptation.attrs.width || 0), bandwidth: Number(rep.attrs.bandwidth || 0) });
         }
       }
-      const selected = ['video', 'audio'].map((kind) => candidates.filter((item) => item.kind === kind).sort((a, b) => b.bandwidth - a.bandwidth)[0]).filter(Boolean);
+      const video = candidates.filter((item) => item.kind === 'video');
+      const chosen = options.maxHeight ? mediaCore.chooseVideoVariant(video, options.maxHeight) : video.sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      if (video.length && !chosen) throw new Error('Requested video quality is unavailable');
+      const selected = [chosen, candidates.filter((item) => item.kind === 'audio').sort((a, b) => b.bandwidth - a.bandwidth)[0]].filter(Boolean);
       const tracks = selected.map((item) => trackFor(item.nodes, url, duration, item.kind));
       if (!tracks.length) throw new Error('DASH representations missing');
-      return { type: 'mpd', tracks, segments: tracks[0].segments, map: tracks[0].map, encryption: 'none', duration, complete: true };
+      return { type: 'mpd', variants: video.map(({ id, width, height, bandwidth }) => ({ id, width, height, bandwidth, size: duration > 0 ? Math.ceil(duration * bandwidth / 8) : 0, estimated: true })), tracks, segments: tracks[0].segments, map: tracks[0].map, encryption: 'none', duration, complete: true };
     } catch (error) { return { type: 'mpd', segments: [], encryption: 'none', error: error.message }; }
   }
   const api = { parseMpd };

@@ -1,4 +1,6 @@
-importScripts('download-lifecycle.js', 'media-core.js', 'youtube-core.js', 'library-analysis.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
+importScripts('download-lifecycle.js', 'media-core.js', 'youtube-core.js', 'library-analysis.js', 'library-backup.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
+importScripts('collection-workflow.js');
+importScripts('image-transform.js');
 
 const downloadLifecycle = DownloadLifecycle.createDownloadLifecycle({
   downloads: chrome.downloads, db: ImageCollectorDB,
@@ -109,6 +111,13 @@ async function getLanguage() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === 'inspectVideoVariants') {
+    if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
+    const media = message.image || {};
+    const work = media.youtubeId ? resolveYouTubeMedia(`https://www.youtube.com/watch?v=${media.youtubeId}`) : media.sniffKind === 'manifest' || /\.(m3u8|mpd)(?:$|[?#])/i.test(media.url || '') ? VideoSniffer.inspectVariants(media) : Promise.resolve([MediaCore.downloadDescriptor(media)]);
+    work.then((variants) => sendResponse({ ok: true, variants })).catch((error) => sendResponse({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
   if (message.type === 'resolveYouTubeVideo') {
     if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     resolveYouTubeMedia(message.pageUrl).then((videos) => sendResponse({ok:true,videos})).catch((error) => sendResponse({ok:false,error:readableError(error, 'YouTube video unavailable', normalizeLanguage(message.language))}));
@@ -532,6 +541,8 @@ async function saveDownloadRecord(kind, images, result, jobId = '', language = '
       started: result.started || 0,
       completed: Array.isArray(result.completedUrls) ? result.completedUrls.length : (result.ok ? images.length - (result.failed?.length || 0) : 0),
       completedUrls: Array.isArray(result.completedUrls) ? result.completedUrls : [],
+      skippedUrls: settings.skippedUrls || [],
+      skipped: settings.skippedUrls?.length || 0,
       failed: Array.isArray(result.failed) ? result.failed.length : 0,
       failedItems: Array.isArray(result.failed) ? result.failed : [],
       error: result.error || '',
@@ -543,6 +554,7 @@ async function saveDownloadRecord(kind, images, result, jobId = '', language = '
       paused: false,
       completedAt: Date.now()
     };
+    if (record.skipped) record.detail = (language === 'en' ? `Skipped ${record.skipped} previously saved item(s)` : `已跳过 ${record.skipped} 项此前已保存的素材`) + ' · ' + record.detail;
     const descriptors = new Map(images.map((image) => [image.url, MediaCore.downloadDescriptor(image)]));
     const completed = new Set(kind === 'images' ? result.completedUrls || [] : []);
     if (!result.ok && kind !== 'images') { record.completed = 0; record.completedUrls = []; }
@@ -678,13 +690,16 @@ function mediaResponseMime(image, url, contentType) {
 }
 
 async function downloadVideoByFetch(image, saveAs, settings, job) {
-  const fetched = await readImageWithFallback(image, job || { controllers: new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
+  const source = await readImageWithFallback(image, job || { controllers: new Set() }, VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS);
+  source.contentType = mediaResponseMime(image, source.url, source.contentType);
+  const fetched = await ImageTransform.convert(source, settings);
   if (MediaCore.isVideoRecord(image) && fetched.contentType?.startsWith('image/')) throw new Error(`Unexpected video content type: ${fetched.contentType}`);
   const mime = mediaResponseMime(image, fetched.url, fetched.contentType);
   const dataUrl = `data:${mime};base64,${toBase64(fetched.data)}`;
+  if (job?.cancelled) throw Object.assign(new Error('Cancelled'), { name: 'AbortError' });
   const downloadId = await chrome.downloads.download({
     url: dataUrl,
-    filename: normalizeName(image, fetched.contentType, settings),
+    filename: outputName(image, fetched, settings),
     saveAs,
     conflictAction: normalizeConflictAction(settings.conflictAction)
   });
@@ -695,7 +710,8 @@ async function downloadFileWithFallback(image, saveAs, settings, job) {
   // Video media must be fetched with our DNR referer rule, then saved from a
   // data URL; a direct chrome.downloads.download() loses the Referer and gets
   // an HTML hotlink-error page saved as .html (see video download bug).
-  if (isVideoMediaRecord(image) || MediaCore.needsReferrerFetch(image)) {
+  const hasCachedMedia = typeof ImageCollectorDB !== 'undefined' && typeof ImageCollectorDB.getCachedImage === 'function' && await ImageCollectorDB.getCachedImage(image.url).catch(() => null);
+  if (isVideoMediaRecord(image) || MediaCore.needsReferrerFetch(image) || hasCachedMedia || image.offlineRestored || image.cacheState === 'cached' || settings.imageFormat && settings.imageFormat !== 'original' || settings.imageMaxEdge) {
     return downloadVideoByFetch(image, saveAs, settings, job);
   }
   let lastError = null;
@@ -740,10 +756,35 @@ async function resolveYouTubeMedia(pageUrl, job) {
 }
 
 async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs = IMAGE_REQUEST_TIMEOUT_MS) {
+  const assertActive = () => { if (job.cancelled) throw Object.assign(new Error('Cancelled'), { name: 'AbortError' }); };
+  assertActive();
+  async function cachedMedia() {
+    if (typeof ImageCollectorDB === 'undefined' || typeof ImageCollectorDB.getCachedImage !== 'function') return null;
+    if (isVideoMediaRecord(image) && (image.requestedVideoHeight || job.outputOptions?.videoMaxHeight)) return null;
+    const cached = await ImageCollectorDB.getCachedImage(image.url).catch(() => null);
+    assertActive();
+    if (!cached?.blob || cached.blob.size > maxBytes) return null;
+    const data = new Uint8Array(await cached.blob.arrayBuffer());
+    assertActive();
+    if (isVideoMediaRecord(image) && cached.mime === 'video/mp4') Mp4Mux.assertCompleteFile(data);
+    return { url: cached.sourceUrl || image.url, contentType: cached.mime || cached.blob.type, data };
+  }
+  if (image.offlineRestored || typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = await cachedMedia(); if (cached) return cached;
+  }
+  try { return await readImageFromNetwork(image, job, maxBytes, timeoutMs); }
+  catch (error) { if (job.cancelled || error.name === 'AbortError') throw error; const cached = await cachedMedia(); if (cached) return cached; throw error; }
+}
+
+async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs = IMAGE_REQUEST_TIMEOUT_MS) {
+  const requestedHeight = Number(image.requestedVideoHeight) || 0;
+  const limit = requestedHeight || job.outputOptions?.videoMaxHeight || 0;
+  if (!image.youtubeId && MediaCore.isVideoRecord(image) && limit && (!image.height || image.height > limit || requestedHeight && image.height !== requestedHeight)) throw new Error('Requested video quality is unavailable');
   if (image.youtubeId) {
     const pageUrl = `https://www.youtube.com/watch?v=${image.youtubeId}`;
     const variants = await resolveYouTubeMedia(pageUrl, job);
-    const fresh = variants.find((variant) => variant.youtubeItag === image.youtubeItag) || variants[0];
+    const fresh = requestedHeight ? variants.find((variant) => variant.height === requestedHeight && variant.youtubeItag === image.youtubeItag) : limit ? MediaCore.chooseVideoVariant(variants, limit) : variants.find((variant) => variant.youtubeItag === image.youtubeItag) || variants[0];
+    if (!fresh) throw new Error('Requested video quality is unavailable');
     if (fresh.youtubeTracks) {
       if (fresh.youtubeTracks.reduce((sum,track) => sum + track.size, 0) > Math.min(maxBytes, VIDEO_FETCH_MAX_BYTES)) throw new Error('Image exceeds ZIP size limit');
       const tracks = [];
@@ -924,16 +965,19 @@ async function downloadZip(images, saveAs, jobId, settings = {}) {
       detail: workerText(language, 'reading', { current: index + 1, total, name: normalizeName(image, '', settings) })
     });
     try {
-      const { url: fetchedUrl, contentType, data } = await readImageWithFallback(image, job, Math.max(0, MAX_ZIP_BYTES - totalBytes));
+      const source = await readImageWithFallback(image, job, Math.max(0, MAX_ZIP_BYTES - totalBytes));
+      source.contentType = mediaResponseMime(image, source.url, source.contentType);
+      const output = await ImageTransform.convert(source, settings);
+      const { url: fetchedUrl, contentType, data } = output;
       const byteLength = data?.byteLength ?? data?.length ?? 0;
       if (entries.length >= MAX_ZIP_IMAGES || totalBytes + byteLength > MAX_ZIP_BYTES) {
         failed.push({ url: image.url, candidateUrls: imageCandidates(image), error: workerText(language, 'zipLimit'), code: 'zip-limit', stage: 'read' });
       } else {
-        const blob = new Blob([data], { type: (contentType || '').split(';')[0] || 'application/octet-stream' });
-        const cached = await ImageCollectorDB.putCachedImage(image.url, blob, { sourceUrl: fetchedUrl, mime: contentType }).catch(() => false);
+        const blob = new Blob([source.data], { type: source.contentType });
+        const cached = await ImageCollectorDB.putCachedImage(image.url, blob, { sourceUrl: fetchedUrl, mime: source.contentType }).catch(() => false);
         if (!cached) recordDiagnostic('cacheWriteDiagnostic', 'zip-cache', image.url);
-        ImageCollectorDB.analyzeImageBlob?.(image.url, blob, { mime: contentType, cacheState: cached ? 'cached' : 'uncached' }).catch(() => {});
-        const filename = normalizeName(image, contentType, { ...settings, dateFolder: false });
+        ImageCollectorDB.analyzeImageBlob?.(image.url, blob, { mime: source.contentType, cacheState: cached ? 'cached' : 'uncached' }).catch(() => {});
+        const filename = outputName(image, output, { ...settings, dateFolder: false });
         const name = uniqueName(zipPath(image, filename, settings.zipLayout || 'flat', settings, contentType), usedNames);
         entries.push({ name, data });
         totalBytes += byteLength;
@@ -1093,7 +1137,7 @@ function createJobId() {
 function enqueueJob(jobId, images, task, kind = 'images', language = 'zh', settings = {}) {
   const normalizedLanguage = normalizeLanguage(language);
   const job = beginJob(jobId, normalizedLanguage);
-  const item = { jobId, images, task, kind, language: normalizedLanguage, resolve: null };
+  const item = { jobId, images, task, kind, language: normalizedLanguage, settings, resolve: null };
   const position = downloadQueue.length + (queueRunning ? 1 : 0);
   job.queueItem = item;
   const accepted = ImageCollectorDB.saveDownload({
@@ -1127,9 +1171,27 @@ async function processQueue() {
         continue;
       }
       job.queueItem = null;
+      job.outputOptions = item.settings;
       updateQueueProgress();
       try {
-        item.resolve(await item.task());
+        let skipped = [];
+        if (item.settings.skipDownloaded) {
+          // Resolve against completed browser saves when this queued job starts,
+          // so an earlier queued job can satisfy the same resource.
+          const partition = CollectionWorkflow.partitionDownloads(item.images, await ImageCollectorDB.listAllDownloads(), item.settings);
+          skipped = partition.skipped;
+          item.settings.skippedUrls = skipped.map((image) => image.url);
+          item.images.splice(0, item.images.length, ...partition.pending);
+        }
+        const result = item.images.length ? await item.task() : finishJob(item.jobId, { ok: !job.cancelled, cancelled: job.cancelled, started: 0, completedUrls: [], failed: [] });
+        if (!item.images.length) await saveDownloadRecord(item.kind, [], result, item.jobId, item.language, item.settings);
+        if (skipped.length) {
+          const detail = (item.language === 'en' ? `Skipped ${skipped.length} previously saved item(s)` : `已跳过 ${skipped.length} 项此前已保存的素材`) + (result.error ? ' · ' + result.error : '');
+          await ImageCollectorDB.updateDownload(item.jobId, { skippedUrls: skipped.map((image) => image.url), skipped: skipped.length, detail });
+          await chrome.runtime.sendMessage({ type: 'downloadTaskChanged', jobId: item.jobId }).catch(() => {});
+          sendProgress(item.jobId, { phase: result.cancelled ? 'cancelled' : result.ok ? 'complete' : 'failed', completed: result.completedUrls?.length || 0, total: item.images.length, failed: result.failed?.length || 0, percent: 100, detail });
+        }
+        item.resolve(result);
       } catch (error) {
         const result = finishJob(item.jobId, {
           ok: false, failed: [], error: readableError(error, workerText(item.language, 'queueFailed'), item.language)
@@ -1262,6 +1324,11 @@ function normalizeName(image, contentType = '', settings = {}) {
   if (!output) output = name;
   if (!/\.[a-z0-9]{2,8}$/i.test(output)) output += extensionFor(image, contentType);
   return settings.dateFolder ? `${dateStamp()}/${output}` : output;
+}
+
+function outputName(image, output, settings) {
+  const name = normalizeName(output.converted ? { ...image, width: output.width, height: output.height } : image, output.contentType, settings);
+  return output.converted ? name.replace(/\.[^/.]+$/, '') + extensionFor(image, output.contentType) : name;
 }
 
 function zipPath(image, name, layout, settings = {}, contentType = '') {

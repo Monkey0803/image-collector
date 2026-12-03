@@ -16,12 +16,17 @@ required_files=(
   popup.css
   popup.js
   popup-workbench.js
+  popup-library-safety.js
+  popup-collection-workflow.js
   workbench-core.js
   workbench.js
   library.js
+  library-backup.js
   library-analysis.js
   download-lifecycle.js
   media-core.js
+  collection-workflow.js
+  image-transform.js
   youtube-core.js
   dash-core.js
   mp4-mux.js

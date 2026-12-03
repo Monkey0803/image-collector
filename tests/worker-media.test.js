@@ -96,6 +96,8 @@ test('video fetch applies the video deadline to the controller used by the actua
   vm.createContext(context);
   vm.runInContext(section('async function readImageWithFallback(', 'async function readResponseBytes('), context);
   vm.runInContext(section('function mediaResponseMime(', 'async function downloadFileWithFallback(') + '\nthis.download = downloadVideoByFetch;', context);
+  context.ImageTransform = require('../image-transform');
+  vm.runInContext(section('function outputName(', 'function zipPath('), context);
   const result = await context.download({ url: 'https://video.twimg.com/clip.mp4' }, false, {}, job);
   assert.equal(result.downloadId, 42);
   assert.deepEqual(requests[0].deadlines, [60000]);
@@ -116,6 +118,8 @@ test('hotlink-protected images use fetched bytes instead of a Referer-less nativ
   };
   vm.createContext(context);
   vm.runInContext(section('function mediaResponseMime(', 'async function readImageWithFallback(')+'\nthis.download=downloadFileWithFallback;',context);
+  context.ImageTransform = require('../image-transform');
+  vm.runInContext(section('function outputName(', 'function zipPath('), context);
   await context.download({url:'https://wx1.sinaimg.cn/a.jpg',format:'jpeg'},false,{}, {controllers:new Set()});
   assert.equal(submitted.length,1);
   assert.equal(submitted[0].url,'data:image/jpeg;base64,/9j/');

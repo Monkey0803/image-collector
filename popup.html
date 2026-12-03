@@ -66,6 +66,15 @@
       </details>
 
       <div id="pageView" class="page-workspace">
+      <details id="linkImportPanel" class="wb-tool-panel">
+        <summary data-flow-label="linkImport">批量链接采集</summary>
+        <div class="multi-page-content">
+          <label class="settings-field"><span data-flow-label="links">每行一个页面或媒体链接（最多 500 个）</span><textarea id="linkImportInput" aria-describedby="linkImportStatus"></textarea></label>
+          <div class="utility-actions"><button id="collectLinks" class="subtle-button" type="button" data-flow-label="collect">开始采集</button><button id="retryLinks" class="subtle-button" type="button" data-flow-label="retry" disabled>重试失败项</button><button id="cancelLinks" class="subtle-button" type="button" data-flow-label="stop" disabled>停止</button></div>
+          <p id="linkImportStatus" class="settings-field-hint" role="status"></p>
+          <div id="linkImportResults" class="history-list"></div>
+        </div>
+      </details>
 
       <details id="filterPanel" class="filter-panel" aria-label="图片筛选">
         <summary class="filter-summary">
@@ -285,16 +294,29 @@
         <div class="library-tools">
           <button id="newCollection" class="subtle-button" type="button">新建集合</button>
           <button id="importLibrary" class="subtle-button" type="button">导入数据</button>
+          <button id="refreshSelectedSources" class="subtle-button" type="button" data-flow-label="refreshSelected">刷新选中素材来源</button>
           <input id="importLibraryFile" type="file" accept="application/json,.json" hidden />
           <details class="tool-group">
             <summary><span id="libraryExportLabel">导出</span><span class="details-chevron" aria-hidden="true">⌄</span></summary>
             <div class="tool-group-content">
               <button id="exportLibrary" class="subtle-button" type="button">导出收藏数据</button>
+              <button id="exportOfflineBackup" class="subtle-button" type="button" data-safety-label="backup">导出离线备份</button>
+              <button id="importOfflineBackup" class="subtle-button" type="button" data-safety-label="restoreBackup">恢复离线备份</button>
+              <input id="offlineBackupFile" type="file" accept="application/json,.json" hidden />
               <button id="exportLibraryResultsJson" class="subtle-button" type="button">导出筛选 JSON</button>
               <button id="exportLibraryResultsCsv" class="subtle-button" type="button">导出筛选 CSV</button>
               <button id="exportLibraryMarkdown" class="subtle-button" type="button">导出 Markdown</button>
               <button id="exportLibraryHtml" class="subtle-button" type="button">导出 HTML</button>
               <button id="exportLibraryContactSheet" class="subtle-button" type="button">导出联系表</button>
+            </div>
+          </details>
+          <details id="trashPanel" class="tool-group">
+            <summary data-safety-label="trash">回收站</summary>
+            <div class="tool-group-content">
+              <p id="trashSummary" class="settings-field-hint" role="status"></p>
+              <div id="trashList" class="history-list"></div>
+              <button id="restoreAllTrash" class="subtle-button" type="button" data-safety-label="restoreAll">恢复全部</button>
+              <button id="purgeAllTrash" class="subtle-button danger" type="button" data-safety-label="purgeAll">永久清空</button>
             </div>
           </details>
           <details class="tool-group danger-group">
@@ -462,6 +484,14 @@
 
         <div class="download-options">
           <div class="download-options-content">
+            <div class="download-settings">
+              <label><input id="skipDownloaded" type="checkbox" /><span data-flow-label="skipDownloaded">跳过此前已下载的素材</span></label>
+              <label><span data-flow-label="imageFormat">静态图片格式</span><select id="imageOutputFormat"><option value="original" data-flow-label="original">原文件</option><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label>
+              <label><span data-flow-label="maxEdge">图片最长边</span><select id="imageMaxEdge"><option value="0" data-flow-label="unlimited">不限</option><option value="640">640 px</option><option value="1280">1280 px</option><option value="1920">1920 px</option><option value="3840">3840 px</option></select></label>
+              <label><span data-flow-label="videoQuality">视频清晰度上限</span><select id="videoMaxHeight"><option value="0" data-flow-label="highest">最高可用</option><option value="360">360p</option><option value="480">480p</option><option value="720">720p</option><option value="1080">1080p</option></select></label>
+            </div>
+            <p class="settings-field-hint" data-flow-label="outputHint">取消勾选可强制重新下载。格式与尺寸只处理静态图，动图及视频保留原文件。视频无匹配清晰度时明确失败。</p>
+            <p id="sourceRefreshStatus" class="settings-field-hint" role="status"></p>
         <div class="zip-options">
           <div class="download-settings">
             <label><span>ZIP 分组</span><select id="zipLayout" aria-label="ZIP 文件夹分组方式">
@@ -543,12 +573,16 @@
     </main>
     <script src="download-lifecycle.js"></script>
     <script src="media-core.js"></script>
+    <script src="collection-workflow.js"></script>
     <script src="youtube-core.js"></script>
     <script src="library-analysis.js"></script>
+    <script src="library-backup.js"></script>
     <script src="library.js"></script>
     <script src="workbench-core.js"></script>
     <script src="workbench.js"></script>
     <script src="popup.js"></script>
     <script src="popup-workbench.js"></script>
+    <script src="popup-library-safety.js"></script>
+    <script src="popup-collection-workflow.js"></script>
   </body>
 </html>

@@ -96,7 +96,7 @@ function initWorkbench() {
   const pageTools = document.createElement('details'); pageTools.className = 'wb-tool-panel';
   const pageSummary = document.createElement('summary'); pageSummary.dataset.wbLabel = 'exports'; pageTools.append(pageSummary);
   const pageContent = document.createElement('div'); pageContent.className = 'wb-tool-content';
-  pageContent.append(document.querySelector('.utility-actions'), document.querySelector('.download-utility-actions'));
+  pageContent.append(document.querySelector('#exportJson').closest('.utility-actions'), document.querySelector('.download-utility-actions'));
   pageTools.append(pageContent); els.pageView.append(pageTools);
   document.querySelectorAll('[data-settings-card="rules"], [data-settings-card="sites"]').forEach((card) => {
     const hint = document.createElement('p'); hint.className = 'wb-help'; hint.dataset.wbLabel = 'saveRules'; card.append(hint);

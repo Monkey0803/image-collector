@@ -182,7 +182,7 @@
    * Result: { type:'master'|'media', error?, variants?, segments?, key?, map?,
    *           encryption: 'none'|'aes-128'|'unsupported', duration, bandwidth }
    */
-  function parseHls(text, baseUrl) {
+  function parseHls(text, baseUrl, options = {}) {
     const lines = String(text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
     if (!lines.some((line) => line.startsWith('#EXTM3U'))) {
       return { type: 'unknown', error: 'not an m3u8 playlist', segments: [], encryption: 'none', duration: 0 };
@@ -210,7 +210,7 @@
     }
     if (variants.length) {
       variants.sort((a, b) => (b.bandwidth - a.bandwidth) || (b.height - a.height));
-      return { type: 'master', variants, best: variants[0], segments: [], encryption: 'none', duration: 0 };
+      return { type: 'master', variants, best: options.maxHeight ? mediaCore.chooseVideoVariant(variants, options.maxHeight) : variants[0], segments: [], encryption: 'none', duration: 0 };
     }
 
     const segments = [];
@@ -281,18 +281,18 @@
       complete: lines.includes('#EXT-X-ENDLIST') };
   }
 
-  function parseMpd(text, baseUrl) {
-    return dashCore.parseMpd(text, baseUrl);
+  function parseMpd(text, baseUrl, options = {}) {
+    return dashCore.parseMpd(text, baseUrl, options);
   }
 
-  function parsePlaylist(text, url, contentType) {
+  function parsePlaylist(text, url, contentType, options = {}) {
     const lower = String(url || '').toLowerCase();
     const mime = String(contentType || '').toLowerCase();
     if (lower.includes('.m3u8') || mime.includes('mpegurl') || /#EXTM3U/.test(String(text || ''))) {
-      return parseHls(text, url);
+      return parseHls(text, url, options);
     }
     if (lower.includes('.mpd') || mime.includes('dash+xml') || /<mpd[\s>]/i.test(String(text || ''))) {
-      return parseMpd(text, url);
+      return parseMpd(text, url, options);
     }
     return { type: 'unknown', segments: [], encryption: 'none', duration: 0, error: 'unsupported manifest' };
   }

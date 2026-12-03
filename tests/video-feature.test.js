@@ -23,7 +23,8 @@ test('manifest grants passive webRequest observation and ships video modules', (
 });
 
 test('service worker loads and wires the video pipeline', () => {
-  assert.match(worker, /importScripts\('download-lifecycle\.js', 'media-core\.js', 'youtube-core\.js', 'library-analysis\.js', 'library\.js', 'dash-core\.js', 'video-core\.js', 'mp4-mux\.js', 'video-sniffer\.js'\)/);
+  const imports = worker.match(/importScripts\(([^)]+)\)/)[1];
+  for (const module of ['download-lifecycle.js', 'media-core.js', 'youtube-core.js', 'library-analysis.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js']) assert.ok(imports.includes(`'${module}'`));
   assert.match(worker, /chrome\.webRequest\.onBeforeRequest\.addListener/);
   assert.match(worker, /chrome\.webRequest\.onResponseStarted\.addListener/);
   assert.match(worker, /'responseHeaders'/);
@@ -133,7 +134,7 @@ test('video records are routed through the Referer-aware fetch download path', (
   // protected video CDNs return an HTML error saved as ".html". Video media
   // must instead be fetched (DNR adds Referer) and saved from a data URL.
   assert.match(worker, /function isVideoMediaRecord\(image\)/);
-  assert.match(worker, /if \(isVideoMediaRecord\(image\) \|\| MediaCore\.needsReferrerFetch\(image\)\)/);
+  assert.match(worker, /if \(isVideoMediaRecord\(image\) \|\| MediaCore\.needsReferrerFetch\(image\)/);
   assert.match(worker, /await readImageWithFallback\(image[\s\S]*?VIDEO_FETCH_MAX_BYTES, VIDEO_FETCH_TIMEOUT_MS\)/);
   assert.match(worker, /data:\$\{mime\};base64/);
   assert.match(worker, /downloadFileWithFallback\(image, saveAs, settings, job\)/);

@@ -412,7 +412,7 @@ test('the README project structure lists every top-level path', () => {
   const root = path.join(__dirname, '..');
   const entries = fs.readdirSync(root, { withFileTypes: true })
     .map((entry) => entry.name)
-    .filter((name) => name !== 'dist' && name !== '.git' && name !== '.workbuddy');
+    .filter((name) => !['dist', '.git', '.workbuddy', 'node_modules'].includes(name));
   assert.ok(entries.length > 5, `expected a populated repository, saw ${entries.length} entries`);
 
   const missing = entries.filter((name) => {

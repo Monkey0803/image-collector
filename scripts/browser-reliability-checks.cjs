@@ -126,4 +126,4 @@ async function verifyReliability({ page, context, root, output, fixtureBase, con
   console.log('PASS: failed protected video retries with original Referer, type and filename options');
   fs.writeFileSync(path.join(output, 'download-reliability.json'), JSON.stringify(evidence, null, 2));
 }
-module.exports = { verifyReliability, waitForBrowser };
+module.exports = { verifyReliability, waitForBrowser, zipEntries };

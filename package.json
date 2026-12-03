@@ -1,0 +1,6 @@
+{
+  "name": "image-collector-checks",
+  "private": true,
+  "scripts": { "test": "bash scripts/verify.sh" },
+  "devDependencies": { "fake-indexeddb": "6.2.5" }
+}

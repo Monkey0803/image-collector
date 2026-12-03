@@ -29,6 +29,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg
 
+      - name: Install database test runtime
+        run: npm ci --ignore-scripts
+
       - name: Verify tests, decoded media, JavaScript syntax, and packaging
         run: REQUIRE_MEDIA_TOOLS=1 bash scripts/verify.sh
 

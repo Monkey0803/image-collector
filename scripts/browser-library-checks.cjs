@@ -68,6 +68,7 @@ async function verifyLargeLibrary({ page, context, output, extensionId, fixtureB
   } finally { await other.close(); }
   await page.evaluate(async () => {
     await ImageCollectorDB.deleteImages(qaLibrarySeedUrls);
+    await ImageCollectorDB.purgeTrash(qaLibrarySeedUrls);
     state.librarySelected.clear(); state.librarySearch = ''; state.libraryScope = 'all'; state.libraryDuplicateScope = 'all'; state.libraryRenderLimit = 120;
     await refreshLibraryData();
   });

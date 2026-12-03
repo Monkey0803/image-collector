@@ -34,7 +34,7 @@ async function verifyAgentsFollowup({ page, context, output }) {
   for (const index of [1, 2]) {
     const id = await page.evaluate((index) => agentsCollections[index].id, index);
     await page.locator('#previewCollectionSelect').selectOption(id);
-    await page.waitForFunction((id) => state.libraryRecords.get(agentsMedia.url).collectionIds.includes(id), id);
+    await page.waitForFunction((id) => state.libraryRecords.get(agentsMedia.url).collectionIds.includes(id) && state.preview.collectionIds.includes(id), id);
   }
   assert.equal(await page.evaluate(() => state.libraryRecords.get(agentsMedia.url).collectionIds.length === new Set([...agentsPriorCollections, ...agentsCollections.map((item) => item.id)]).size), true);
   assert.equal(await page.evaluate(() => state.preview.collectionIds.length === new Set([...agentsPriorCollections, ...agentsCollections.map((item) => item.id)]).size), true);

@@ -112,14 +112,21 @@
   // Persist only media metadata; cache blobs and transient DOM/runtime state stay out.
   function downloadDescriptor(image = {}) {
     const result = {};
-    const fields = ['url', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId', 'youtubeId', 'youtubeItag'];
+    const fields = ['url', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId', 'youtubeId', 'youtubeItag', 'contentHash'];
     for (const field of fields) if (['string', 'number', 'boolean'].includes(typeof image[field])) result[field] = image[field];
+    for (const field of ['offlineRestored', 'cacheState']) if (image[field] !== undefined) result[field] = image[field];
+    if (Number(image.requestedVideoHeight) > 0) result.requestedVideoHeight = Math.min(4320, Math.round(Number(image.requestedVideoHeight)));
     for (const field of ['candidateUrls', 'originalCandidates', 'pageUrls', 'pageTitles']) if (Array.isArray(image[field])) result[field] = [...new Set(image[field].filter((value) => typeof value === 'string' && value))];
     return result;
   }
 
   function downloadOptions(settings = {}) {
-    return { saveAs: Boolean(settings.saveAs), zipLayout: settings.zipLayout || 'flat', filenameTemplate: settings.filenameTemplate || '{name}', conflictAction: settings.conflictAction || 'uniquify', dateFolder: Boolean(settings.dateFolder), language: settings.language === 'en' ? 'en' : 'zh' };
+    const result = { saveAs: Boolean(settings.saveAs), zipLayout: settings.zipLayout || 'flat', filenameTemplate: settings.filenameTemplate || '{name}', conflictAction: settings.conflictAction || 'uniquify', dateFolder: Boolean(settings.dateFolder), language: settings.language === 'en' ? 'en' : 'zh' };
+    if (settings.skipDownloaded !== undefined) result.skipDownloaded = Boolean(settings.skipDownloaded);
+    if (settings.imageFormat !== undefined) result.imageFormat = ['png', 'jpeg', 'webp'].includes(settings.imageFormat) ? settings.imageFormat : 'original';
+    if (settings.imageMaxEdge !== undefined) result.imageMaxEdge = Math.min(8192, Math.max(0, Math.round(Number(settings.imageMaxEdge) || 0)));
+    if (settings.videoMaxHeight !== undefined) result.videoMaxHeight = Math.min(4320, Math.max(0, Math.round(Number(settings.videoMaxHeight) || 0)));
+    return result;
   }
 
   function failureItems(record = {}) {
@@ -151,7 +158,12 @@
     return Number.isFinite(number) ? Math.max(0, Math.min(32, Math.floor(number))) : 8;
   }
 
-  const api = Object.freeze({ isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
+  function chooseVideoVariant(variants, maxHeight = 0) {
+    const eligible = variants.filter((item) => !maxHeight || Number(item.height) > 0 && Number(item.height) <= maxHeight);
+    return eligible.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bandwidth || b.bitrate) || 0) - (Number(a.bandwidth || a.bitrate) || 0))[0] || null;
+  }
+
+  const api = Object.freeze({ chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaCore = api;
 })(globalThis);

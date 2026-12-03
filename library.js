@@ -2,12 +2,13 @@
   'use strict';
 
   const DB_NAME = 'image-collector-library';
-  const DB_VERSION = 7;
+  const DB_VERSION = 8;
   const IMAGE_STORE = 'images';
   const CACHE_STORE = 'imageCache';
   const SCAN_STORE = 'scans';
   const DOWNLOAD_STORE = 'downloads';
   const COLLECTION_STORE = 'collections';
+  const TRASH_STORE = 'trash';
   // Failures from the data layer carry a code and are tagged so the UI can show a
   // localised message instead of these Chinese developer diagnostics.
   function dataError(code, message, cause) {
@@ -43,6 +44,10 @@
     if (broadcast) changes?.postMessage({ type: 'images-changed' });
   }
   if (changes) changes.onmessage = (event) => {
+    if (event.data?.type === 'trash-changed') {
+      if (typeof global.dispatchEvent === 'function') global.dispatchEvent(new Event('collector-trash-changed'));
+      return;
+    }
     if (event.data?.type !== 'images-changed') return;
     invalidateImageSnapshot(false);
     if (typeof global.dispatchEvent === 'function') global.dispatchEvent(new Event('collector-library-changed'));
@@ -56,6 +61,7 @@
       const request = global.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
+        if (!db.objectStoreNames.contains(TRASH_STORE)) db.createObjectStore(TRASH_STORE, { keyPath: 'id' });
         if (!db.objectStoreNames.contains(IMAGE_STORE)) {
           const store = db.createObjectStore(IMAGE_STORE, { keyPath: 'id' });
           store.createIndex('byUpdatedAt', 'updatedAt');
@@ -120,6 +126,10 @@
     return new Promise((resolve, reject) => {
       transaction.oncomplete = () => {
         if (transaction.mode === 'readwrite' && transaction.objectStoreNames.contains(IMAGE_STORE)) invalidateImageSnapshot();
+        if (transaction.mode === 'readwrite' && transaction.objectStoreNames.contains(TRASH_STORE)) {
+          changes?.postMessage({ type: 'trash-changed' });
+          if (typeof global.dispatchEvent === 'function') global.dispatchEvent(new Event('collector-trash-changed'));
+        }
         resolve();
       };
       transaction.onerror = () => reject(dataError('write', '本地数据写入失败', transaction.error));
@@ -175,6 +185,7 @@
       iframe: Boolean(image.iframe),
       cacheState: ['cached', 'uncached', 'unknown'].includes(image.cacheState) ? image.cacheState : 'unknown',
       contentHash: String(image.contentHash || '').trim().slice(0, 128),
+      ...Object.fromEntries(['youtubeId', 'youtubeItag', 'requestedVideoHeight', 'offlineRestored', 'videoMedia', 'videoSniffed', 'sniffKind', 'sniffPlatform', 'kind', 'platform', 'contentType'].filter((key) => ['string', 'number', 'boolean'].includes(typeof image[key])).map((key) => [key, image[key]])),
       perceptualHash: String(image.perceptualHash || '').trim().slice(0, 64),
       valid: image.valid !== false,
       invalidReason: String(image.invalidReason || '').slice(0, 240),
@@ -699,6 +710,8 @@
       started: Number(record.started) || 0,
       completed: Number(record.completed) || 0,
       completedUrls: Array.isArray(record.completedUrls) ? record.completedUrls.slice(0, 1000) : [],
+      skippedUrls: Array.isArray(record.skippedUrls) ? record.skippedUrls.slice(0, 1000) : [],
+      skipped: Number(record.skipped) || 0,
       browserDownloads: Array.isArray(record.browserDownloads) ? record.browserDownloads : [],
       browserDownloadIds: Array.isArray(record.browserDownloadIds) ? record.browserDownloadIds : [],
       submissionComplete: Boolean(record.submissionComplete),
@@ -840,21 +853,82 @@
     const ids = [...new Set((Array.isArray(urls) ? urls : []).map(imageId).filter(Boolean))];
     if (!ids.length) return 0;
     const db = await openDatabase();
-    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE], 'readwrite');
+    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, TRASH_STORE], 'readwrite');
     const store = transaction.objectStore(IMAGE_STORE);
     const cacheStore = transaction.objectStore(CACHE_STORE);
-    ids.forEach((id) => { store.delete(id); cacheStore.delete(id); });
+    let count = 0;
+    ids.forEach((id) => {
+      const recordRequest = store.get(id);
+      const cacheRequest = cacheStore.get(id);
+      cacheRequest.onsuccess = () => {
+        if (!recordRequest.result) return;
+        const trash = transaction.objectStore(TRASH_STORE);
+        const previous = trash.get(id);
+        previous.onsuccess = () => {
+          const old = previous.result;
+          const image = recordRequest.result;
+          if (old) {
+            image.favorite ||= old.image.favorite;
+            image.tags = cleanTags([...(old.image.tags || []), ...(image.tags || [])]);
+            image.collectionIds = cleanCollectionIds([...(old.image.collectionIds || []), ...(image.collectionIds || [])]);
+          }
+          trash.put({ id, image, cache: cacheRequest.result || old?.cache || null, deletedAt: Date.now() });
+          store.delete(id); cacheStore.delete(id); count++;
+        };
+      };
+    });
     await transactionDone(transaction);
-    return ids.length;
+    return count;
+  }
+
+  async function listTrash() {
+    const db = await openDatabase();
+    return (await requestValue(db.transaction(TRASH_STORE).objectStore(TRASH_STORE).getAll())).sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  async function restoreTrash(urls) {
+    const db = await openDatabase();
+    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, TRASH_STORE], 'readwrite');
+    const done = transactionDone(transaction);
+    let count = 0;
+    for (const id of new Set(urls.map(imageId))) {
+      const request = transaction.objectStore(TRASH_STORE).get(id);
+      request.onsuccess = () => {
+        const deleted = request.result;
+        if (!deleted) return;
+        const current = transaction.objectStore(IMAGE_STORE).get(id);
+        current.onsuccess = () => {
+          const existing = current.result;
+          const image = existing ? { ...deleted.image, ...existing, favorite: deleted.image.favorite || existing.favorite, tags: cleanTags([...(deleted.image.tags || []), ...(existing.tags || [])]), collectionIds: cleanCollectionIds([...(deleted.image.collectionIds || []), ...(existing.collectionIds || [])]) } : deleted.image;
+          transaction.objectStore(IMAGE_STORE).put(image);
+          if (deleted.cache) {
+            const cache = transaction.objectStore(CACHE_STORE).get(id);
+            cache.onsuccess = () => { if (!cache.result) transaction.objectStore(CACHE_STORE).put(deleted.cache); };
+          }
+          transaction.objectStore(TRASH_STORE).delete(id); count++;
+        };
+      };
+    }
+    await done;
+    return count;
+  }
+
+  async function purgeTrash(urls) {
+    const db = await openDatabase();
+    const transaction = db.transaction(TRASH_STORE, 'readwrite');
+    const store = transaction.objectStore(TRASH_STORE);
+    [...new Set(urls.map(imageId))].forEach((id) => store.delete(id));
+    await transactionDone(transaction);
   }
 
   async function getStorageStats() {
-    const [images, cache, collections, scans, downloads] = await Promise.all([
+    const [images, cache, collections, scans, downloads, trash] = await Promise.all([
       measureStore(IMAGE_STORE, (stats, record) => { if (record.favorite) stats.favorites += 1; }),
       measureCacheStore(),
       measureStore(COLLECTION_STORE),
       measureStore(SCAN_STORE),
-      measureStore(DOWNLOAD_STORE)
+      measureStore(DOWNLOAD_STORE),
+      measureStore(TRASH_STORE, (stats, record) => { stats.bytes += record.cache?.blob?.size || 0; })
     ]);
     return {
       images: images.count,
@@ -864,7 +938,9 @@
       scans: scans.count,
       downloads: downloads.count,
       cacheBytes: cache.bytes,
-      bytes: images.bytes + cache.bytes + collections.bytes + scans.bytes + downloads.bytes
+      trash: trash.count,
+      trashBytes: trash.bytes,
+      bytes: images.bytes + cache.bytes + collections.bytes + scans.bytes + downloads.bytes + trash.bytes
     };
   }
 
@@ -910,16 +986,77 @@
 
   async function clearLibrary() {
     const db = await openDatabase();
-    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, COLLECTION_STORE], 'readwrite');
+    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, COLLECTION_STORE, TRASH_STORE], 'readwrite');
     transaction.objectStore(IMAGE_STORE).clear();
     transaction.objectStore(CACHE_STORE).clear();
     transaction.objectStore(COLLECTION_STORE).clear();
+    transaction.objectStore(TRASH_STORE).clear();
     await transactionDone(transaction);
   }
 
   async function exportLibrary() {
     const [images, collections] = await Promise.all([listImages(), listCollections()]);
     return { version: 1, exportedAt: new Date().toISOString(), collections, images };
+  }
+
+  async function exportOfflineBackup() {
+    const db = await openDatabase();
+    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, COLLECTION_STORE], 'readonly');
+    const [images, media, collections] = await Promise.all([IMAGE_STORE, CACHE_STORE, COLLECTION_STORE].map((name) => requestValue(transaction.objectStore(name).getAll())));
+    return global.LibraryBackup.create({ images, media, collections });
+  }
+
+  async function importOfflineBackup(data) {
+    // Decode and verify every byte before beginning a write transaction.
+    const backup = await global.LibraryBackup.validate(data);
+    const mediaIds = new Set(backup.media.map((entry) => entry.id));
+    const db = await openDatabase();
+    const transaction = db.transaction([IMAGE_STORE, CACHE_STORE, COLLECTION_STORE], 'readwrite');
+    const done = transactionDone(transaction);
+    const collections = transaction.objectStore(COLLECTION_STORE);
+    const existingCache = transaction.objectStore(CACHE_STORE).getAll();
+    const existingImages = transaction.objectStore(IMAGE_STORE).getAll();
+    const allCollections = collections.getAll();
+    let importedMedia = 0; let retainedMedia = 0; let missing = 0; let conflicts = 0;
+    allCollections.onsuccess = () => {
+      const sizes = new Map(existingCache.result.map((entry) => [entry.id, entry.size || entry.blob?.size || 0]));
+      const existingMediaIds = new Set(sizes.keys());
+      const currentImages = new Map(existingImages.result.map((image) => [image.url, image]));
+      const conflictingIds = new Set(backup.images.filter((image) => {
+        const current = currentImages.get(image.url);
+        return mediaIds.has(image.url) && !existingMediaIds.has(image.url) && current?.contentHash && image.contentHash && current.contentHash !== image.contentHash;
+      }).map((image) => image.url));
+      conflicts = conflictingIds.size;
+      backup.media.forEach((entry) => { if (!sizes.has(entry.id) && !conflictingIds.has(entry.id)) sizes.set(entry.id, entry.size); });
+      if ([...sizes.values()].reduce((total, size) => total + size, 0) > MAX_CACHE_BYTES) { transaction.abort(); return; }
+      missing = backup.images.filter((image) => !sizes.has(image.url)).length;
+      const existing = allCollections.result; const mapping = new Map();
+      for (const collection of backup.collections) {
+        const match = existing.find((item) => item.name.toLowerCase() === collection.name.toLowerCase());
+        const restored = match || { ...collection, id: `collection-${crypto.randomUUID()}` };
+        if (!match) { collections.put(restored); existing.push(restored); }
+        mapping.set(collection.id, restored.id);
+      }
+      for (const image of backup.images) {
+        const store = transaction.objectStore(IMAGE_STORE);
+        const hasMedia = sizes.has(image.url);
+        const normalized = normalizeImage({ ...image, offlineRestored: hasMedia, cacheState: hasMedia ? 'cached' : 'uncached', collectionIds: (image.collectionIds || []).map((id) => mapping.get(id)) });
+        const previous = currentImages.get(image.url);
+        const restoringBytes = mediaIds.has(image.url) && !existingMediaIds.has(image.url) && !conflictingIds.has(image.url);
+        const merged = previous && !restoringBytes ? { ...normalized, ...previous, offlineRestored: hasMedia, cacheState: hasMedia ? 'cached' : 'uncached', updatedAt: Date.now() } : normalized;
+        merged.favorite = normalized.favorite || Boolean(previous?.favorite);
+        merged.tags = cleanTags([...(normalized.tags || []), ...(previous?.tags || [])]);
+        merged.collectionIds = cleanCollectionIds([...(normalized.collectionIds || []), ...(previous?.collectionIds || [])]);
+        store.put(merged);
+      }
+      for (const entry of backup.media) {
+        if (conflictingIds.has(entry.id)) continue;
+        if (existingMediaIds.has(entry.id)) { retainedMedia++; continue; }
+        transaction.objectStore(CACHE_STORE).put(entry); importedMedia++;
+      }
+    };
+    await done;
+    return { images: backup.images.length, media: importedMedia, retainedMedia, missing, conflicts };
   }
 
   async function importLibrary(data) {
@@ -990,9 +1127,14 @@
     updateImage,
     bulkUpdateImages,
     deleteImages,
+    listTrash,
+    restoreTrash,
+    purgeTrash,
     getStorageStats,
     clearLibrary,
     exportLibrary,
+    exportOfflineBackup,
+    importOfflineBackup,
     importLibrary,
     countFavorites,
     clearHistory,
