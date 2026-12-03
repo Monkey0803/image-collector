@@ -1,0 +1,2 @@
+PASS: real scanner populated 18 cards
+PASS: AGENTS follow-up ["preview preserves existing and successive memberships; concurrent panel/worker deltas survive","site and smart-rule field errors persist; local save failure retains draft and retry creates one rule","cloud failure preserves local commit; sync retry uses latest settings","delete confirmation reports total and hidden selection; cancel preserves resources","scrolling a menu anchor out of its panel closes the menu","shared SVG icons replace glyph controls and shortcuts use a platform modifier"]

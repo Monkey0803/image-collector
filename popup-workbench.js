@@ -16,6 +16,7 @@ function initWorkbench() {
   if (workbenchInitialized) return;
   workbenchInitialized = true;
   initOverlayPresentation();
+  document.querySelectorAll('[data-ui-icon]').forEach((node) => node.replaceChildren(WorkbenchUI.icon(node.dataset.uiIcon)));
   const navigation = document.querySelector('.view-switcher');
   navigation.setAttribute('role', 'tablist');
   const tabs = [...navigation.querySelectorAll('.view-tab')];
@@ -63,7 +64,6 @@ function initWorkbench() {
     document.querySelector(`#${id} .view-tab-icon`)?.replaceChildren(WorkbenchUI.icon(name));
   }
   document.querySelector('#refreshButton > span')?.replaceChildren(WorkbenchUI.icon('refresh'));
-  document.querySelectorAll('.search-box > span').forEach((span) => { if (span.textContent.trim() === '⌕') span.replaceChildren(WorkbenchUI.icon('search')); });
   for (const selector of ['#closePreview', '#batchActionClose', '#onboardingClose']) document.querySelector(selector)?.replaceChildren(WorkbenchUI.icon('close'));
   document.querySelector('#pageIcon')?.replaceChildren(WorkbenchUI.icon('page'));
   document.querySelectorAll('.video-quick-icon').forEach((node) => node.replaceChildren(WorkbenchUI.icon('play')));
@@ -180,7 +180,7 @@ function updatePageFilterChips() {
   host.dataset.signature = signature; host.replaceChildren();
   for (const [text, reset] of entries) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'wb-filter-chip';
-    button.textContent = `${text} ×`; button.setAttribute('aria-label', `${t('clear')} ${text}`);
+    button.replaceChildren(document.createTextNode(text), WorkbenchUI.icon('close')); button.setAttribute('aria-label', `${t('clear')} ${text}`);
     button.addEventListener('click', () => { reset(); applyFilters(); document.querySelector('#openPageFilters').focus(); }); host.append(button);
   }
   if (entries.length) {
@@ -318,14 +318,23 @@ function syncModalPresentation() {
   updateToastPosition();
 }
 
+function setPageIcon(value) {
+  if (value) els.pageIcon.textContent = value;
+  else els.pageIcon.replaceChildren(WorkbenchUI.icon('page'));
+}
+
 function uiSpacing(name) { return Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0; }
 
 function updateToastPosition() {
   if (!els.toast) return;
   const active = !els.batchActionModal.hidden ? els.batchActionModal.querySelector('.batch-action-actions')
     : !els.previewModal.hidden ? els.previewModal.querySelector('.preview-footer') : document.querySelector('#workbenchDownload');
-  const rect = active?.getClientRects().length ? active.getBoundingClientRect() : null;
+  let rect = active?.getClientRects().length ? active.getBoundingClientRect() : null;
   const inset = uiSpacing('--space-4'); const gap = uiSpacing('--space-3');
+  if (!els.batchActionModal.hidden) {
+    const dialog = els.batchActionModal.querySelector('.batch-action-dialog').getBoundingClientRect();
+    if (dialog.top >= els.toast.getBoundingClientRect().height + inset + gap) rect = dialog;
+  }
   const bottom = rect ? Math.max(inset, innerHeight - rect.top + gap) : inset;
   els.toast.style.setProperty('--toast-bottom', `${Math.min(bottom, innerHeight - inset)}px`);
 }
@@ -335,15 +344,24 @@ function positionToolMenu(details) {
   if (!details.open || !menu) return;
   const anchor = details.querySelector('summary').getBoundingClientRect();
   const gap = uiSpacing('--space-1'); const inset = uiSpacing('--space-2');
+  let top = inset; let bottom = innerHeight - inset;
+  for (let parent = details.parentElement; parent; parent = parent.parentElement) {
+    if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(parent).overflowY)) {
+      const rect = parent.getBoundingClientRect(); top = Math.max(top, rect.top); bottom = Math.min(bottom, rect.bottom);
+    }
+  }
+  if (anchor.bottom <= top || anchor.top >= bottom) { details.open = false; return; }
   const below = Math.max(0, innerHeight - anchor.bottom - gap - inset);
   const above = Math.max(0, anchor.top - gap - inset);
-  const down = menu.scrollHeight <= below || below >= above;
+  const naturalHeight = menu.scrollHeight + uiSpacing('--border-width') * 2;
+  const down = naturalHeight <= below || below >= above;
   const available = down ? below : above;
   menu.style.setProperty('--menu-height', `${available}px`);
-  const height = Math.min(menu.scrollHeight, available);
+  const height = menu.getBoundingClientRect().height;
   const left = Math.max(inset, Math.min(anchor.left, innerWidth - menu.getBoundingClientRect().width - inset));
+  const y = down ? anchor.bottom + gap : anchor.top - gap - height;
   menu.style.setProperty('--menu-left', `${left}px`);
-  menu.style.setProperty('--menu-top', `${down ? anchor.bottom + gap : anchor.top - gap - height}px`);
+  menu.style.setProperty('--menu-top', `${Math.max(inset, Math.min(y, innerHeight - height - inset))}px`);
 }
 
 function initOverlayPresentation() {

@@ -672,6 +672,23 @@
 
   function setTags(url, tags) { return updateImage(url, { tags }); }
 
+  // Membership deltas are applied to the latest record inside the write transaction.
+  function updateImageMembership(images, changes = {}, { upsert = false } = {}) {
+    const update = (record) => {
+      const result = {};
+      if (changes.addTags || changes.removeTags) {
+        const removed = new Set(cleanTags(changes.removeTags));
+        result.tags = cleanTags([...(record.tags || []), ...cleanTags(changes.addTags)]).filter((tag) => !removed.has(tag));
+      }
+      if (changes.addCollectionIds || changes.collectionIds !== undefined) {
+        result.collectionIds = changes.collectionIds !== undefined ? cleanCollectionIds(changes.collectionIds)
+          : cleanCollectionIds([...(record.collectionIds || []), ...cleanCollectionIds(changes.addCollectionIds)]);
+      }
+      return result;
+    };
+    return upsert ? bulkUpsertAndUpdateImages(images, update) : bulkUpdateImages(images.map((image) => image.url), update);
+  }
+
   async function saveDownload(record) {
     const item = {
       id: record.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -963,6 +980,7 @@
     setFavorite,
     toggleFavorite,
     setTags,
+    updateImageMembership,
     saveDownload,
     updateDownload,
     recoverInterruptedDownloads,

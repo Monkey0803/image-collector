@@ -212,13 +212,39 @@ function syncConfigurationPayload() {
   };
 }
 
-async function saveRuleConfiguration() {
-  const payload = { ...syncConfigurationPayload(), syncSettings: state.syncSettings };
-  await safeStorageSet(payload);
-    if (state.syncSettings && chrome.storage.sync?.set) {
-    try { await chrome.storage.sync.set(syncConfigurationPayload()); } catch { showToast(t('syncSaveFailed')); return false; }
-  }
-  return true;
+let configurationSaveQueue = Promise.resolve();
+function saveRuleConfiguration(changes = {}, options = {}) {
+  // Derive, write and publish each operation in order, including background saves.
+  const operation = configurationSaveQueue.then(() => persistRuleConfiguration(changes, options));
+  configurationSaveQueue = operation.catch(() => false);
+  return operation;
+}
+async function persistRuleConfiguration(changes, options) {
+  const host = options.host || document.activeElement?.closest('[data-settings-card], .smart-collection-card, .multi-page-panel, .wb-settings-panel') || document.querySelector('.app-shell');
+  const controls = [...document.querySelectorAll('[data-settings-card] :is(button,input,select,textarea), .smart-collection-card :is(button,input,select,textarea), .multi-page-panel :is(button,input,select), .wb-settings-panel :is(button,input,select)')];
+  const disabled = controls.map((control) => control.disabled);
+  controls.forEach((control) => { control.disabled = true; });
+  try {
+    const patch = typeof changes === 'function' ? changes(state) : changes;
+    const payload = { ...syncConfigurationPayload(), syncSettings: state.syncSettings, ...patch };
+    const retry = options.retry || (async () => { if (await saveRuleConfiguration(changes, { host })) showToast(t('syncSaved'), { kind: 'success' }); });
+    if (!await safeStorageSet(payload)) {
+      WorkbenchUI.formNotice(host, WorkbenchUI.label(state.language, 'configSaveFailed'), retry, state.language);
+      return false;
+    }
+    // Local persistence is authoritative. Cloud sync failure cannot revert it.
+    Object.assign(state, patch);
+    if (patch.syncSettings !== undefined && els.syncSettings) els.syncSettings.checked = patch.syncSettings;
+    if (payload.syncSettings && chrome.storage.sync?.set) {
+      try { const { syncSettings, ...synced } = payload; await chrome.storage.sync.set(synced); }
+      catch {
+        WorkbenchUI.formNotice(host, WorkbenchUI.label(state.language, 'configSyncFailed'), () => saveRuleConfiguration({}, { host }), state.language);
+        return true;
+      }
+    }
+    WorkbenchUI.clearFormNotice(host);
+    return true;
+  } finally { controls.forEach((control, index) => { control.disabled = disabled[index]; }); }
 }
 
 let filterRenderFrame = null;
@@ -483,9 +509,9 @@ async function getTabsForScan(scope = state.tabScope) {
 
 function safeStorageSet(values) {
   try {
-    return Promise.resolve(chrome.storage.local.set(values)).catch(() => {});
+    return Promise.resolve(chrome.storage.local.set(values)).then(() => true, () => false);
   } catch {
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
 }
 
@@ -866,7 +892,7 @@ function bindEvents() {
   on(els.smartCollectionList, 'click', handleSmartCollectionListClick);
   on(els.reapplySmartCollections, 'click', async () => {
     await refreshLibraryData();
-    showToast(t('smartCollectionsReapplied'));
+    showToast(t('smartCollectionsReapplied'), { kind: 'success' });
   });
   on(els.libraryCollection, 'change', () => {
     state.libraryCollection = els.libraryCollection.value;
@@ -921,15 +947,10 @@ function bindEvents() {
   on(els.saveScanRules, 'click', saveScanRules);
   on(els.saveSiteAdapter, 'click', saveSiteAdapter);
   on(els.clearSiteAdapter, 'click', clearSiteAdapterForm);
+  for (const field of [els.adapterHost, els.adapterSelector, els.smartCollectionName, els.smartConditionList]) on(field, 'input', () => WorkbenchUI.clearFieldError(field));
   on(els.syncSettings, 'change', async () => {
-    state.syncSettings = Boolean(els.syncSettings.checked);
-    const saved = await saveRuleConfiguration();
-    if (!saved) {
-      state.syncSettings = false;
-      if (els.syncSettings) els.syncSettings.checked = false;
-      return;
-    }
-    showToast(state.syncSettings ? t('syncEnabled') : t('syncDisabled'));
+    const syncSettings = Boolean(els.syncSettings.checked);
+    if (await saveRuleConfiguration({ syncSettings })) showToast(t(syncSettings ? 'syncEnabled' : 'syncDisabled'), { kind: 'success' });
   });
   on(els.saveSyncSettings, 'click', async () => { if (await saveRuleConfiguration()) showToast(t('syncSaved'), { kind: 'success' }); });
   on(els.newCollection, 'click', createNewCollection);
@@ -1126,8 +1147,8 @@ function bindEvents() {
   on(els.previewCopyCandidates, 'click', copyPreviewCandidates);
   on(els.previewOpenSource, 'click', () => { const url = state.preview?.frameUrl || state.preview?.pageUrl; if (url) chrome.tabs.create({ url }); });
   on(els.previewDownload, 'click', () => { if (state.preview) downloadImages([state.preview], false); });
-  on(els.previewEditTags, 'click', async () => { if (!state.preview) return; const image = state.preview; await openBatchActionDialog('tag', 1, { submit: async ({ tag }) => { if (!await setImageTags(image, [...(image.tags || []), tag])) throw new Error('tag-save'); } }); });
-  on(els.previewCollectionSelect, 'change', () => { if (state.preview) setImageCollections(state.preview, [...(state.preview.collectionIds || []), els.previewCollectionSelect.value].filter(Boolean)); });
+  on(els.previewEditTags, 'click', async () => { if (!state.preview) return; const image = state.preview; await openBatchActionDialog('tag', 1, { submit: async ({ tag }) => { if (!await updateImageMembership(image, { addTags: [tag] })) throw new Error('tag-save'); } }); });
+  on(els.previewCollectionSelect, 'change', () => { if (state.preview) updateImageMembership(state.preview, { addCollectionIds: [els.previewCollectionSelect.value] }); });
   on(els.retryPreview, 'click', () => { if (state.preview) loadPreviewWithFallback(state.preview, { retry: true }); });
   on(els.openPreviewPage, 'click', () => {
     const url = state.preview ? previewCandidates(state.preview, true)[0] : '';
@@ -1174,6 +1195,13 @@ async function refreshLibraryData() {
     updateLibraryMetricLimits(records);
     state.collections = collections;
     state.libraryRecords = new Map(records.map((record) => [record.url, record]));
+    if (state.preview) {
+      const latest = state.libraryRecords.get(state.preview.url);
+      if (latest && JSON.stringify([state.preview.tags, state.preview.collectionIds]) !== JSON.stringify([latest.tags, latest.collectionIds])) {
+        state.preview = { ...state.preview, tags: latest.tags, collectionIds: latest.collectionIds };
+        if (!els.previewModal.hidden) renderPreviewDetails(state.preview);
+      }
+    }
     const commonLibraryFilters = libraryFilterCriteria();
     try {
       state.duplicateGroups = state.libraryDuplicateScope === 'duplicates' ? await ImageCollectorDB.listDuplicateGroups(state.duplicateStrategy, records) : [];
@@ -1395,6 +1423,7 @@ function renderAdapterCollectionOptions() {
 }
 
 function clearSiteAdapterForm() {
+  [els.adapterHost, els.adapterSelector].forEach(WorkbenchUI.clearFieldError);
   [els.adapterHost, els.adapterSelector, els.adapterAttributes].forEach((input) => { if (input) input.value = ''; });
   if (els.adapterCollection) els.adapterCollection.value = '';
 }
@@ -1414,24 +1443,23 @@ function renderSiteAdapters() {
     const collectionLabel = collection?.name || adapter.collectionName;
     const detail = document.createElement('span'); detail.textContent = adapter.selector + (collectionLabel ? ' · ' + t('autoArchive') + ': ' + collectionLabel : '');
     copy.append(title, detail);
-    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.title = t('removeSiteAdapter'); remove.setAttribute('aria-label', t('removeSiteAdapter'));
+    const remove = document.createElement('button'); remove.type = 'button'; remove.replaceChildren(WorkbenchUI.icon('close')); remove.title = t('removeSiteAdapter'); remove.setAttribute('aria-label', t('removeSiteAdapter'));
     remove.addEventListener('click', async () => {
-      state.siteAdapters = state.siteAdapters.filter((entry) => entry.id !== adapter.id);
-      await saveRuleConfiguration(); renderSiteAdapters(); showToast(t('siteAdapterRemoved'));
+      const changes = () => ({ siteAdapters: state.siteAdapters.filter((entry) => entry.id !== adapter.id) });
+      if (await saveRuleConfiguration(changes, { host: document.querySelector('[data-settings-card="sites"]'), retry: () => remove.click() })) { renderSiteAdapters(); showToast(t('siteAdapterRemoved'), { kind: 'success' }); }
     });
     item.append(copy, remove); els.siteAdapterList.append(item);
   });
 }
 
 async function saveScanRules() {
-  state.scanRules = normalizeScanRules({
-    includeSelectors: els.includeSelectors?.value,
-    excludeSelectors: els.excludeSelectors?.value,
-    scanCssBackground: els.scanCssBackground?.checked,
-    scanVideoPosters: els.scanVideoPosters?.checked,
-    includeIframes: els.includeIframes?.checked
+  const scanRules = normalizeScanRules({
+    includeSelectors: els.includeSelectors?.value, excludeSelectors: els.excludeSelectors?.value,
+    scanCssBackground: els.scanCssBackground?.checked, scanVideoPosters: els.scanVideoPosters?.checked, includeIframes: els.includeIframes?.checked
   });
-  if (await saveRuleConfiguration()) { showToast(t('scanRulesSaved'), { kind: 'success' }); await scanPage(); }
+  if (await saveRuleConfiguration({ scanRules }, { host: document.querySelector('[data-settings-card="rules"]'), retry: saveScanRules })) {
+    showToast(t('scanRulesSaved'), { kind: 'success' }); await scanPage();
+  }
 }
 
 function exportScanConfiguration() {
@@ -1442,7 +1470,7 @@ function exportScanConfiguration() {
   };
   const filename = 'image-collector-scan-config-' + dateStamp() + '.json';
   downloadTextFile(JSON.stringify(payload, null, 2), filename, 'application/json');
-  showToast(t('scanConfigExported'));
+  showToast(t('scanConfigExported'), { kind: 'success' });
 }
 
 async function importScanConfiguration(event) {
@@ -1497,7 +1525,7 @@ async function importScanConfiguration(event) {
     if (!await saveRuleConfiguration()) throw new Error('Could not save scan configuration');
     showToast(smartCollectionsDropped > 0
       ? `${t('scanConfigImported')} · ${t('smartCollectionLimitTruncated', { count: smartCollectionsDropped })}`
-      : t('scanConfigImported'));
+      : t('scanConfigImported'), { kind: smartCollectionsDropped > 0 ? 'info' : 'success' });
     await scanPage();
   } catch {
     showToast(t('scanConfigImportFailed'));
@@ -1507,9 +1535,14 @@ async function importScanConfiguration(event) {
 async function saveSiteAdapter() {
   const hostPattern = String(els.adapterHost?.value || '').trim().toLowerCase();
   const selector = String(els.adapterSelector?.value || '').trim();
-  if (!hostPattern || !selector) { showToast(t('siteAdapterRequired')); return; }
+  for (const field of [els.adapterHost, els.adapterSelector]) WorkbenchUI.clearFieldError(field);
+  if (!hostPattern || !selector) {
+    if (!hostPattern) WorkbenchUI.fieldError(els.adapterHost, t('siteAdapterRequired'));
+    if (!selector) WorkbenchUI.fieldError(els.adapterSelector, t('siteAdapterRequired'));
+    (!hostPattern ? els.adapterHost : els.adapterSelector)?.focus(); return;
+  }
   const existingIndex = state.siteAdapters.findIndex((entry) => entry.hostPattern === hostPattern.slice(0, 160) && entry.selector === selector.slice(0, 300));
-  if (existingIndex < 0 && state.siteAdapters.length >= 30) { showToast(t('siteAdapterLimit')); return; }
+  if (existingIndex < 0 && state.siteAdapters.length >= 30) { WorkbenchUI.fieldError(els.adapterHost, t('siteAdapterLimit')); return; }
   const collection = state.collections.find((entry) => entry.id === String(els.adapterCollection?.value || ''));
   const adapter = {
     id: existingIndex >= 0 ? state.siteAdapters[existingIndex].id : 'adapter-' + Date.now() + '-' + Math.random().toString(36).slice(2),
@@ -1519,8 +1552,8 @@ async function saveSiteAdapter() {
   };
   const nextAdapters = [...state.siteAdapters];
   if (existingIndex >= 0) nextAdapters[existingIndex] = adapter; else nextAdapters.push(adapter);
-  state.siteAdapters = normalizeSiteAdapters(nextAdapters);
-  if (await saveRuleConfiguration()) { clearSiteAdapterForm(); renderSiteAdapters(); showToast(t('siteAdapterSaved'), { kind: 'success' }); await scanPage(); }
+  const siteAdapters = normalizeSiteAdapters(nextAdapters);
+  if (await saveRuleConfiguration({ siteAdapters }, { host: document.querySelector('[data-settings-card="sites"]'), retry: saveSiteAdapter })) { clearSiteAdapterForm(); renderSiteAdapters(); showToast(t('siteAdapterSaved'), { kind: 'success' }); await scanPage(); }
 }
 
 function renderSmartCollectionOptions(records = [...state.libraryRecords.values()]) {
@@ -1540,7 +1573,7 @@ function renderSmartCollectionOptions(records = [...state.libraryRecords.values(
   const domains = [...new Set(records.map((record) => record.domain).filter(Boolean))].sort().slice(0, 12);
   addGroup(t('smartSites'), domains.map((domain) => [`smart:domain:${domain}`, domain]));
   addGroup(t('smartDates'), [['smart:today', t('smartToday')], ['smart:week', t('smartWeek')], ['smart:month', t('smartMonth')], ['smart:older', t('smartOlder')]]);
-  addGroup(t('customSmartCollections'), state.smartCollections.map((rule) => [`rule:${rule.id}`, (rule.enabled ? '' : '⏸ ') + rule.name]));
+  addGroup(t('customSmartCollections'), state.smartCollections.map((rule) => [`rule:${rule.id}`, rule.enabled ? rule.name : t('disabledSmartCollection', { name: rule.name })]));
   [...els.librarySmartCollection.options].forEach((option) => {
     if (option.value.startsWith('rule:')) {
       const rule = state.smartCollections.find((item) => 'rule:' + item.id === option.value);
@@ -1668,7 +1701,7 @@ function addSmartConditionRow(condition = smartConditionDefault('width')) {
   const select = document.createElement('select'); select.dataset.smartField = 'true'; select.setAttribute('aria-label', t('smartConditionField'));
   SMART_CONDITION_FIELDS.forEach((field) => select.append(new Option(smartFieldLabel(field), field)));
   row.append(select);
-  const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'smart-condition-remove'; remove.dataset.removeSmartCondition = 'true'; remove.textContent = '×'; remove.title = t('removeCondition'); remove.setAttribute('aria-label', t('removeCondition'));
+  const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'smart-condition-remove'; remove.dataset.removeSmartCondition = 'true'; remove.replaceChildren(WorkbenchUI.icon('close')); remove.title = t('removeCondition'); remove.setAttribute('aria-label', t('removeCondition'));
   row.append(remove);
   els.smartConditionList.append(row);
   renderSmartConditionRow(row, normalizeSmartCondition(condition));
@@ -1715,6 +1748,7 @@ function updateSmartRulePreview() {
 
 function openSmartCollectionEditor(rule = null) {
   if (!els.smartCollectionEditor) return;
+  [els.smartCollectionName, els.smartConditionList].forEach(WorkbenchUI.clearFieldError);
   state.smartCollectionEditingId = rule?.id || '';
   els.smartCollectionEditor.hidden = false;
   els.smartCollectionName.value = rule?.name || '';
@@ -1727,6 +1761,7 @@ function openSmartCollectionEditor(rule = null) {
 
 function closeSmartCollectionEditor() {
   if (!els.smartCollectionEditor) return;
+  [els.smartCollectionName, els.smartConditionList].forEach(WorkbenchUI.clearFieldError);
   els.smartCollectionEditor.hidden = true;
   state.smartCollectionEditingId = '';
   els.smartConditionList?.replaceChildren();
@@ -1734,12 +1769,13 @@ function closeSmartCollectionEditor() {
 
 async function saveSmartCollection() {
   const draft = smartRuleFromEditor();
-  if (!draft.name) { showToast(t('smartRuleNameRequired')); return; }
-  if (!draft.conditions.length) { showToast(t('smartConditionRequired')); return; }
+  WorkbenchUI.clearFieldError(els.smartCollectionName); WorkbenchUI.clearFieldError(els.smartConditionList);
+  if (!draft.name) { WorkbenchUI.fieldError(els.smartCollectionName, t('smartRuleNameRequired')); els.smartCollectionName.focus(); return; }
+  if (!draft.conditions.length) { WorkbenchUI.fieldError(els.smartConditionList, t('smartConditionRequired')); els.smartConditionList.focus(); return; }
   const now = Date.now();
   const existing = state.smartCollections.find((rule) => rule.id === state.smartCollectionEditingId);
   if (!existing && state.smartCollections.length >= SMART_COLLECTION_LIMIT) {
-    showToast(t('smartCollectionLimit', { count: SMART_COLLECTION_LIMIT }));
+    WorkbenchUI.fieldError(els.smartCollectionName, t('smartCollectionLimit', { count: SMART_COLLECTION_LIMIT }));
     return;
   }
   const rule = normalizeSmartCollections([{
@@ -1747,10 +1783,9 @@ async function saveSmartCollection() {
     enabled: existing?.enabled !== false, version: SMART_COLLECTIONS_VERSION,
     createdAt: existing?.createdAt || now, updatedAt: now
   }])[0];
-  if (!rule) { showToast(t('smartRuleSaveFailed')); return; }
-  if (existing) state.smartCollections = state.smartCollections.map((item) => item.id === existing.id ? rule : item);
-  else state.smartCollections = [...state.smartCollections, rule];
-  if (!await saveRuleConfiguration()) return;
+  if (!rule) { WorkbenchUI.fieldError(els.smartCollectionName, t('smartRuleSaveFailed')); return; }
+  const smartCollections = existing ? state.smartCollections.map((item) => item.id === existing.id ? rule : item) : [...state.smartCollections, rule];
+  if (!await saveRuleConfiguration({ smartCollections }, { host: document.querySelector('.smart-collection-card'), retry: saveSmartCollection })) return;
   closeSmartCollectionEditor();
   renderSmartCollectionManager();
   await refreshLibraryData();
@@ -1768,9 +1803,9 @@ function renderSmartCollectionManager() {
     const detail = document.createElement('span'); detail.textContent = (rule.logic === 'OR' ? t('smartOr') : t('smartAnd')) + ' · ' + rule.conditions.map(smartConditionSummary).join(' · ');
     copy.append(title, detail);
     const actions = document.createElement('div'); actions.className = 'smart-collection-item-actions';
-    const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'smart-rule-action'; toggle.dataset.smartAction = 'toggle'; toggle.textContent = rule.enabled ? '●' : '○'; toggle.title = rule.enabled ? t('disableSmartCollection') : t('enableSmartCollection'); toggle.setAttribute('aria-label', toggle.title); toggle.setAttribute('aria-pressed', rule.enabled ? 'true' : 'false');
-    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'smart-rule-action'; edit.dataset.smartAction = 'edit'; edit.textContent = '✎'; edit.title = t('editSmartCollection'); edit.setAttribute('aria-label', edit.title);
-    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'smart-rule-action danger'; remove.dataset.smartAction = 'delete'; remove.textContent = '×'; remove.title = t('deleteSmartCollection'); remove.setAttribute('aria-label', remove.title);
+    const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'smart-rule-action'; toggle.dataset.smartAction = 'toggle'; toggle.replaceChildren(WorkbenchUI.icon(rule.enabled ? 'enabled' : 'disabled')); toggle.title = rule.enabled ? t('disableSmartCollection') : t('enableSmartCollection'); toggle.setAttribute('aria-label', toggle.title); toggle.setAttribute('aria-pressed', rule.enabled ? 'true' : 'false');
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'smart-rule-action'; edit.dataset.smartAction = 'edit'; edit.replaceChildren(WorkbenchUI.icon('edit')); edit.title = t('editSmartCollection'); edit.setAttribute('aria-label', edit.title);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'smart-rule-action danger'; remove.dataset.smartAction = 'delete'; remove.replaceChildren(WorkbenchUI.icon('close')); remove.title = t('deleteSmartCollection'); remove.setAttribute('aria-label', remove.title);
     actions.append(toggle, edit, remove); item.append(copy, actions); els.smartCollectionList.append(item);
   });
 }
@@ -1783,17 +1818,19 @@ async function handleSmartCollectionListClick(event) {
   if (!rule) return;
   const action = actionButton.dataset.smartAction;
   if (action === 'edit') { openSmartCollectionEditor(rule); return; }
+  let changes = () => ({ smartCollections: state.smartCollections });
   if (action === 'delete') {
     if (!await confirmUIAction(t('deleteSmartCollectionConfirm'))) return;
-    state.smartCollections = state.smartCollections.filter((entry) => entry.id !== rule.id);
-    if (state.librarySmartCollection === 'rule:' + rule.id) state.librarySmartCollection = '';
+    changes = () => ({ smartCollections: state.smartCollections.filter((entry) => entry.id !== rule.id) });
   } else if (action === 'toggle') {
-    rule.enabled = !rule.enabled; rule.updatedAt = Date.now();
+    changes = () => ({ smartCollections: state.smartCollections.map((entry) => entry.id === rule.id ? { ...entry, enabled: !entry.enabled, updatedAt: Date.now() } : entry) });
   }
-  if (await saveRuleConfiguration()) {
+  const host = document.querySelector('.smart-collection-card');
+  if (await saveRuleConfiguration(changes, { host, retry: () => handleSmartCollectionListClick(event) })) {
+    if (action === 'delete' && state.librarySmartCollection === 'rule:' + rule.id) state.librarySmartCollection = '';
     renderSmartCollectionManager();
     await refreshLibraryData();
-    showToast(action === 'delete' ? t('smartRuleDeleted') : t('smartRuleUpdated'));
+    showToast(action === 'delete' ? t('smartRuleDeleted') : t('smartRuleUpdated'), { kind: 'success' });
   }
 }
 
@@ -1813,7 +1850,7 @@ async function toggleVideoSniffing() {
   } catch { /* keep current state */ }
   if (els.enableVideoSniff) els.enableVideoSniff.checked = state.videoSniffEnabled;
   renderVideoSniffPanel();
-  showToast(t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'));
+  showToast(t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'), { kind: 'success' });
 }
 
 async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRecords.map((page) => ({ id: page.tabId })) : [{ id: state.tabId }]) {
@@ -1955,7 +1992,7 @@ async function downloadSniffedVideo(video, overrides = null) {
       jobId
     });
     if (!response?.ok) throw new Error(response?.error || t('sniffDownloadFailed'));
-    showToast(t('sniffDownloadStarted'));
+    showToast(t('sniffDownloadStarted'), { kind: 'success' });
   } catch (error) {
     showToast(error?.message || t('sniffDownloadFailed'));
   }
@@ -2134,23 +2171,23 @@ async function bulkUpdateCurrentPage(action) {
     if (action === 'favorite') {
       updates = { favorite: true };
     } else if (action === 'tag') {
-      const result = await openBatchActionDialog('tag', urls.length, { submit: ({ tag }) => ImageCollectorDB.bulkUpsertAndUpdateImages(images, (record) => ({ tags: [...new Set([...(record.tags || []), tag])] })) });
+      const result = await openBatchActionDialog('tag', urls.length, { submit: ({ tag }) => ImageCollectorDB.updateImageMembership(images, { addTags: [tag] }, { upsert: true }) });
       if (!result) return;
     } else if (action === 'collection') {
       state.collections = await ImageCollectorDB.listCollections();
       if (!state.collections.length) { showToast(t('createCollectionFirst')); return; }
-      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.bulkUpsertAndUpdateImages(images, (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), collection.id])] })) });
+      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.updateImageMembership(images, { addCollectionIds: [collection.id] }, { upsert: true }) });
       if (!result) return;
     } else {
       return;
     }
     if (updates) await ImageCollectorDB.bulkUpsertAndUpdateImages(images, updates);
     if (action === 'favorite') {
-      showToast(t('pageFavoriteDone', { count: urls.length }));
+      showToast(t('pageFavoriteDone', { count: urls.length }), { kind: 'success' });
     } else if (action === 'tag') {
-      showToast(t('pageTagDone', { count: urls.length }));
+      showToast(t('pageTagDone', { count: urls.length }), { kind: 'success' });
     } else if (action === 'collection') {
-      showToast(t('pageArchiveDone', { count: urls.length }));
+      showToast(t('pageArchiveDone', { count: urls.length }), { kind: 'success' });
     }
     await refreshLibraryData();
     render();
@@ -2202,9 +2239,9 @@ function createLibraryCard(record) {
   thumbnail.addEventListener('click', (event) => { event.stopPropagation(); openPreview(record); });
   wrap.append(thumbnail);
   const actions = document.createElement('div'); actions.className = 'library-card-actions';
-  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `library-favorite${record.favorite ? ' active' : ''}`; favorite.textContent = record.favorite ? '★' : '☆'; favorite.title = record.favorite ? t('removeFavorite') : t('favorite'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', record.favorite ? 'true' : 'false');
+  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `library-favorite${record.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = record.favorite ? t('removeFavorite') : t('favorite'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', record.favorite ? 'true' : 'false');
   favorite.addEventListener('click', async () => { await toggleFavorite(record); });
-  const download = document.createElement('button'); download.type = 'button'; download.textContent = '↓'; download.title = t('downloadImage'); download.setAttribute('aria-label', t('downloadImage'));
+  const download = document.createElement('button'); download.type = 'button'; download.replaceChildren(WorkbenchUI.icon('tasks')); download.title = t('downloadImage'); download.setAttribute('aria-label', t('downloadImage'));
   download.addEventListener('click', () => downloadImages([record], false));
   actions.append(favorite, download);
   const meta = document.createElement('div'); meta.className = 'card-meta';
@@ -2218,7 +2255,7 @@ function createLibraryCard(record) {
   record.tags.forEach((tag) => {
     const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'tag-chip'; chip.textContent = tag; chip.title = t('removeTag', { tag });
     chip.addEventListener('click', async () => {
-      await setImageTags(record, record.tags.filter((item) => item !== tag));
+      await updateImageMembership(record, { removeTags: [tag] });
     });
     tags.append(chip);
   });
@@ -2227,16 +2264,16 @@ function createLibraryCard(record) {
   state.collections.forEach((collection) => { const option = document.createElement('option'); option.value = collection.id; option.textContent = collection.name; collectionSelect.append(option); });
   collectionSelect.value = record.collectionIds?.[0] || '';
   collectionSelect.addEventListener('change', async () => {
-    await setImageCollections(record, collectionSelect.value ? [collectionSelect.value] : []);
+    await updateImageMembership(record, { collectionIds: collectionSelect.value ? [collectionSelect.value] : [] });
   });
   const editor = document.createElement('label'); editor.className = 'tag-editor'; editor.title = t('addTag');
   const input = document.createElement('input'); input.type = 'text'; input.maxLength = 30; input.placeholder = t('addTag'); input.setAttribute('aria-label', t('addTag'));
-  const add = document.createElement('button'); add.type = 'button'; add.textContent = '+'; add.setAttribute('aria-label', t('addTag'));
+  const add = document.createElement('button'); add.type = 'button'; add.replaceChildren(WorkbenchUI.icon('plus')); add.setAttribute('aria-label', t('addTag'));
   const addTag = async () => {
     const tag = input.value.trim();
     if (!tag) return;
     const submitted = input.value;
-    const saved = await setImageTags(record, [...record.tags, tag]);
+    const saved = await updateImageMembership(record, { addTags: [tag] });
     const currentCard = [...els.libraryGrid.querySelectorAll('.wb-resource-card')].find((node) => node.dataset.resourceUrl === record.url);
     const currentInput = currentCard?.querySelector('.tag-editor input');
     if (saved && currentInput?.value === submitted) currentInput.value = '';
@@ -2297,26 +2334,18 @@ async function toggleFavorite(image) {
     const record = await ImageCollectorDB.toggleFavorite(image.url);
     state.libraryRecords.set(record.url, record);
     await refreshLibraryData();
-    showToast(record.favorite ? t('favoriteAdded') : t('favoriteRemoved'));
+    showToast(record.favorite ? t('favoriteAdded') : t('favoriteRemoved'), { kind: 'success' });
   } catch { showToast(t('favoriteFailed')); }
 }
 
-async function setImageTags(record, tags) {
+async function updateImageMembership(record, changes) {
   try {
-    const updated = await ImageCollectorDB.setTags(record.url, tags);
-    state.libraryRecords.set(updated.url, updated);
+    const [updated] = await ImageCollectorDB.updateImageMembership([record], changes, { upsert: true });
+    if (updated) state.libraryRecords.set(updated.url, updated);
     await refreshLibraryData();
-    showToast(t('tagUpdated'));
+    showToast(t(changes.addTags || changes.removeTags ? 'tagUpdated' : 'collectionUpdated'), { kind: 'success' });
     return true;
-  } catch { showToast(t('tagSaveFailed')); return false; }
-}
-
-async function setImageCollections(record, collectionIds) {
-  try {
-    await ImageCollectorDB.setImageCollections(record.url, collectionIds);
-    await refreshLibraryData();
-    showToast(t('collectionUpdated'));
-  } catch { showToast(t('collectionUpdateFailed')); }
+  } catch { showToast(t(changes.addTags || changes.removeTags ? 'tagSaveFailed' : 'collectionUpdateFailed')); return false; }
 }
 
 async function bulkUpdateLibrary(action) {
@@ -2328,24 +2357,26 @@ async function bulkUpdateLibrary(action) {
   try {
     if (action === 'favorite') {
       await ImageCollectorDB.bulkUpdateImages(urls, { favorite: true });
-      showToast(t('bulkFavoriteDone'));
+      showToast(t('bulkFavoriteDone'), { kind: 'success' });
     } else if (action === 'tag') {
-      const tag = await promptUIValue(t('bulkTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: [...new Set([...(record.tags || []), value.slice(0, 40)])] })));
+      const tag = await promptUIValue(t('bulkTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.updateImageMembership(urls.map((url) => ({ url })), { addTags: [value.slice(0, 40)] }));
       if (!tag) return;
-      showToast(t('bulkTagDone'));
+      showToast(t('bulkTagDone'), { kind: 'success' });
     } else if (action === 'remove-tag') {
-      const tag = await promptUIValue(t('removeTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ tags: (record.tags || []).filter((item) => item !== value) })));
+      const tag = await promptUIValue(t('removeTagPrompt'), t('batchDialogSelected', { count: urls.length }), (value) => ImageCollectorDB.updateImageMembership(urls.map((url) => ({ url })), { removeTags: [value] }));
       if (!tag) return;
-      showToast(t('bulkRemoveTagDone'));
+      showToast(t('bulkRemoveTagDone'), { kind: 'success' });
     } else if (action === 'collection') {
       state.collections = await ImageCollectorDB.listCollections();
       if (!state.collections.length) { showToast(t('createCollectionFirst')); return; }
-      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.bulkUpdateImages(urls, (record) => ({ collectionIds: [...new Set([...(record.collectionIds || []), collection.id])] })) });
+      const result = await openBatchActionDialog('collection', urls.length, { submit: ({ collection }) => ImageCollectorDB.updateImageMembership(urls.map((url) => ({ url })), { addCollectionIds: [collection.id] }) });
       if (!result) return;
-      showToast(t('bulkCollectionDone'));
+      showToast(t('bulkCollectionDone'), { kind: 'success' });
     } else if (action === 'delete') {
-      if (!await confirmUIAction(t('bulkDeleteConfirm'))) return;
-      await ImageCollectorDB.deleteImages(urls); state.librarySelected.clear(); showToast(t('bulkDeleteDone'));
+      const visible = new Set(state.libraryResults.map((record) => record.url));
+      const hidden = urls.filter((url) => !visible.has(url)).length;
+      if (!await confirmUIAction(t('bulkDeleteCountConfirm', { count: urls.length, hidden }))) return;
+      await ImageCollectorDB.deleteImages(urls); state.librarySelected.clear(); showToast(t('bulkDeleteDone'), { kind: 'success' });
     }
     await refreshLibraryData();
   } catch { showToast(t('bulkActionFailed')); }
@@ -2368,13 +2399,13 @@ async function loadStorageStats() {
 
 async function clearLocalLibrary() {
   if (!await confirmUIAction(t('clearLibraryConfirm'))) return;
-  try { await ImageCollectorDB.clearLibrary(); state.librarySelected.clear(); await refreshLibraryData(); await loadStorageStats(); showToast(t('libraryCleared')); } catch { showToast(t('clearLibraryFailed')); }
+  try { await ImageCollectorDB.clearLibrary(); state.librarySelected.clear(); await refreshLibraryData(); await loadStorageStats(); showToast(t('libraryCleared'), { kind: 'success' }); } catch { showToast(t('clearLibraryFailed')); }
 }
 
 async function resetExtensionSettings() {
   if (!await confirmUIAction(t('resetSettingsConfirm'))) return;
   await chrome.storage.local.clear();
-  showToast(t('settingsReset'));
+  showToast(t('settingsReset'), { kind: 'success' });
   setTimeout(() => window.location.reload(), 250);
 }
 
@@ -2392,7 +2423,7 @@ async function exportLibraryData() {
   try {
     const data = await ImageCollectorDB.exportLibrary();
     downloadTextFile(JSON.stringify(data, null, 2), `image-collector-library-${dateStamp()}.json`, 'application/json');
-    showToast(t('libraryExported'));
+    showToast(t('libraryExported'), { kind: 'success' });
   } catch { showToast(t('libraryExportFailed')); }
 }
 
@@ -2413,7 +2444,7 @@ function importLibraryData(event) {
       const result = await ImageCollectorDB.importLibrary(data);
       await refreshLibraryData();
       notifyCollectionsChanged();
-      showToast(`${t('libraryImported')} ${result.images || 0}`);
+      showToast(`${t('libraryImported')} ${result.images || 0}`, { kind: 'success' });
     } catch { showToast(t('libraryImportFailed')); }
   };
   reader.onerror = () => showToast(t('libraryImportFailed'));
@@ -2603,7 +2634,7 @@ async function exportGalleryRecords(images, type, filenamePrefix, emptyMessage =
   const mime = isJson ? 'application/json' : isMarkdown ? 'text/markdown' : isHtml ? 'text/html' : 'text/csv';
   downloadTextFile(content, `${filenamePrefix}-${dateStamp()}.${extension}`, `${mime};charset=utf-8`);
   const typeLabel = isMarkdown ? t('markdownExport') : isHtml ? t('htmlExport') : type.toUpperCase();
-  showToast(t('galleryExported', { type: typeLabel }));
+  showToast(t('galleryExported', { type: typeLabel }), { kind: 'success' });
 }
 
 function downloadBlobFile(blob, filename, type = 'application/octet-stream') {
@@ -2681,7 +2712,7 @@ async function loadScanResult(scan, restoreFilters = true) {
   const summary = pageSummaryForTabs(historyPages(scan).map((page) => ({ title: page.pageTitle, url: page.pageUrl, id: page.tabId })));
   setText(els.pageTitle, summary.title);
   setText(els.pageUrl, summary.url);
-  setText(els.pageIcon, summary.icon);
+  setPageIcon(summary.icon);
   switchView('page');
   applyFilters();
   updateScanStatus();
@@ -2695,7 +2726,7 @@ async function openScanSources(scan) {
   const urls = historyPageUrls(scan);
   if (!urls.length) throw new Error(t('historyNoSources'));
   for (const url of urls) await chrome.tabs.create({ url, active: urls.length === 1 });
-  showToast(t('historySourcesOpened', { count: urls.length }));
+  showToast(t('historySourcesOpened', { count: urls.length }), { kind: 'success' });
 }
 
 async function waitForTabComplete(tabId, timeoutMs = 15000) {
@@ -2927,7 +2958,7 @@ async function copyFailureUrls(record) {
   if (!urls.length) { showToast(t('noFailedTasks')); return; }
   try {
     await navigator.clipboard.writeText(urls.join('\n'));
-    showToast(t('failureUrlsCopied', { count: urls.length }));
+    showToast(t('failureUrlsCopied', { count: urls.length }), { kind: 'success' });
   } catch { showToast(t('copyFailed')); }
 }
 
@@ -2941,7 +2972,7 @@ async function exportFailureReport() {
   })));
   if (!failures.length) { showToast(t('noFailureReport')); return; }
   downloadTextFile(JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), failures }, null, 2), 'image-collector-errors-' + dateStamp() + '.json', 'application/json');
-  showToast(t('failureReportExported', { count: failures.length }));
+  showToast(t('failureReportExported', { count: failures.length }), { kind: 'success' });
 }
 
 async function sendTaskAction(record, type) {
@@ -3136,6 +3167,8 @@ function renderPreviewNavigation() {
 }
 
 function updatePreviewContent(image) {
+  const saved = state.libraryRecords.get(image.url);
+  if (saved) image = { ...image, tags: saved.tags, collectionIds: saved.collectionIds };
   const primaryUrl = previewCandidates(image)[0];
   if (!primaryUrl) return false;
   const isVideo = isAnimatedVideoRecord(image);
@@ -3308,21 +3341,6 @@ function openPreview(image) {
   return openPreviewFromList(image);
 }
 
-function openPreviewLegacy(image) {
-  const primaryUrl = previewCandidates(image)[0];
-  if (!primaryUrl) return;
-  state.preview = image;
-  state.previewZoom = 1;
-  els.previewImage.alt = image.alt || t('imagePreview');
-  els.previewTitle.textContent = image.name || fileName(primaryUrl);
-  els.previewMeta.textContent = `${image.width && image.height ? `${image.width} × ${image.height}px` : t('unknownSize')} · ${formatLabel(image.format)}${image.original ? ` · ${t('original')}` : ''}`;
-  updatePreviewZoom();
-  els.previewModal.hidden = false;
-  syncModalPresentation();
-  loadPreviewWithFallback(image);
-  els.closePreview.focus();
-}
-
 function closePreview() {
   previewLoadToken += 1;
   releasePreviewObjectUrl();
@@ -3376,7 +3394,7 @@ async function copyPreviewUrl() {
   if (!url) return;
   try {
     await navigator.clipboard.writeText(url);
-    showToast(t('copied'));
+    showToast(t('copied'), { kind: 'success' });
   } catch { showToast(t('copyFailed')); }
 }
 
@@ -3391,7 +3409,7 @@ function renderHistory(scans, downloads) {
     scanDate = appendHistoryDate(els.scanHistory, scan.createdAt, scanDate);
     const pages = historyPages(scan);
     const item = document.createElement('article'); item.className = 'history-item';
-    const icon = document.createElement('span'); icon.className = 'history-item-icon'; icon.textContent = '⌕';
+    const icon = document.createElement('span'); icon.className = 'history-item-icon'; icon.replaceChildren(WorkbenchUI.icon('search'));
     const copy = document.createElement('div'); copy.className = 'history-item-copy';
     const title = document.createElement('strong'); title.textContent = scan.pageTitle || scan.siteHost || t('unnamedPage'); title.title = scan.pageUrl || pages.map((page) => page.pageUrl).filter(Boolean).join('\n');
     const delta = [
@@ -3411,7 +3429,7 @@ function renderHistory(scans, downloads) {
   downloads.forEach((download) => {
     downloadDate = appendHistoryDate(els.downloadHistory, download.createdAt, downloadDate);
     const item = document.createElement('div'); item.className = 'history-item';
-    const icon = document.createElement('span'); icon.className = 'history-item-icon'; icon.textContent = download.kind === 'zip' ? '▣' : '↓';
+    const icon = document.createElement('span'); icon.className = 'history-item-icon'; icon.replaceChildren(WorkbenchUI.icon('tasks'));
     const copy = document.createElement('div'); copy.className = 'history-item-copy';
     const title = document.createElement('strong'); title.textContent = download.kind === 'zip' ? t('downloadZip') : t('imageDownload');
     const status = download.status === 'cancelled' ? t('cancelled') : download.status === 'failed' ? t('failed') : download.status === 'partial' ? t('partialFailed', { count: download.failed }) : t('submitted');
@@ -3557,7 +3575,7 @@ async function scanPage(options = {}) {
     const summary = pageSummaryForTabs(tabs);
     els.pageTitle.textContent = summary.title;
     els.pageUrl.textContent = summary.url;
-    els.pageIcon.textContent = summary.icon;
+    setPageIcon(summary.icon);
     const previousScan = !quiet && ImageCollectorDB.findLatestScanForPages
       ? await ImageCollectorDB.findLatestScanForPages(tabs.map((tab) => tab.url))
       : null;
@@ -3641,7 +3659,7 @@ async function scanPage(options = {}) {
     await resolveUnresolvedDimensions(scanId);
     if (scanId !== state.scanId) return;
     if (!quiet) await persistScanRecord(scanId, { tabs, delta, previousScan, reusableUrls });
-    if (newImageCount > 0) showToast(t('newImagesFound', { count: newImageCount }));
+    if (newImageCount > 0) showToast(t('newImagesFound', { count: newImageCount }), { kind: 'success' });
   } catch (error) {
     if (scanId !== state.scanId) return;
     if (!quiet) {
@@ -3860,7 +3878,7 @@ async function retryMissingMetadata() {
     applyFilters();
     updateScanStats();
     updateMetadataNotice();
-    showToast(t(items.length ? 'metadataRetryDone' : 'metadataRetryFailed', { count: items.length }));
+    showToast(t(items.length ? 'metadataRetryDone' : 'metadataRetryFailed', { count: items.length }), { kind: items.length ? 'success' : 'info' });
   } catch {
     showToast(t('metadataRetryFailed', { count: 0 }));
   } finally {
@@ -4490,7 +4508,7 @@ function syncPageFiltersToLibrary() {
   syncLibraryMetricRange('size', null, false);
   syncLibraryMetricRange('aspect', null, false);
   scheduleLibraryRefresh();
-  showToast(t('pageFiltersSynced'));
+  showToast(t('pageFiltersSynced'), { kind: 'success' });
 }
 
 function applyFilters() {
@@ -4576,7 +4594,7 @@ async function saveFilterPreset() {
   });
   if (!name) return;
   renderPresets();
-  showToast(t('presetSaved'));
+  showToast(t('presetSaved'), { kind: 'success' });
 }
 
 function applyFilterPreset() {
@@ -4596,7 +4614,7 @@ async function deleteFilterPreset() {
   state.filterPresets = state.filterPresets.filter((preset) => preset.id !== id);
   await chrome.storage.local.set({ filterPresets: state.filterPresets });
   renderPresets();
-  showToast(t('presetDeleted'));
+  showToast(t('presetDeleted'), { kind: 'success' });
 }
 
 async function saveSelectionPreset() {
@@ -4607,7 +4625,7 @@ async function saveSelectionPreset() {
     await chrome.storage.local.set({ selectionPresets: presets }); state.selectionPresets = presets;
   });
   if (!name) return;
-  renderPresets(); showToast(t('presetSaved'));
+  renderPresets(); showToast(t('presetSaved'), { kind: 'success' });
 }
 
 function applySelectionPreset() {
@@ -5044,7 +5062,7 @@ function createCard(image) {
     checkbox.click();
   });
   const savedRecord = state.libraryRecords.get(image.url);
-  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `card-favorite${savedRecord?.favorite ? ' active' : ''}`; favorite.textContent = savedRecord?.favorite ? '★' : '☆'; favorite.title = savedRecord?.favorite ? t('removeFavorite') : t('favoriteImage'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', savedRecord?.favorite ? 'true' : 'false');
+  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `card-favorite${savedRecord?.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = savedRecord?.favorite ? t('removeFavorite') : t('favoriteImage'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', savedRecord?.favorite ? 'true' : 'false');
   favorite.addEventListener('click', (event) => { event.stopPropagation(); toggleFavorite(image); });
   const wrap = document.createElement('div'); wrap.className = 'thumbnail-wrap';
   markAnimatedThumbnail(wrap, image);
@@ -5061,7 +5079,7 @@ function createCard(image) {
   const name = document.createElement('span'); name.className = 'card-name'; name.textContent = image.name || fileName(image.url); name.title = image.url;
   sizeRow.append(size, format);
   meta.append(sizeRow, info, name);
-  const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = t('downloadImage'); single.setAttribute('aria-label', t('downloadImage')); single.textContent = '↓';
+  const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = t('downloadImage'); single.setAttribute('aria-label', t('downloadImage')); single.replaceChildren(WorkbenchUI.icon('tasks'));
   single.addEventListener('click', (event) => { event.stopPropagation(); downloadImages([image], false); });
   card.append(checkbox, favorite, wrap, meta, single);
   decorateResourceCard(card, image, false);
@@ -5083,7 +5101,7 @@ async function downloadImages(images, asZip, overrides = null) {
       await downloadSniffedVideo({ ...image, platform: image.sniffPlatform || image.platform, kind: image.sniffKind }, settings);
     }
     images = images.filter((image) => !streamVideos.includes(image));
-    if (!images.length) { showToast(t('sniffDownloadStarted')); return; }
+    if (!images.length) { showToast(t('sniffDownloadStarted'), { kind: 'success' }); return; }
   }
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   state.downloadJobId = jobId;
@@ -5099,7 +5117,7 @@ async function downloadImages(images, asZip, overrides = null) {
   state.downloadSubmitting += 1;
   state.hasSubmittedDownload = true;
   updateWorkbench();
-  showToast(WorkbenchUI.label(state.language, 'taskQueued'));
+  showToast(WorkbenchUI.label(state.language, 'taskQueued'), { kind: 'success' });
   updateDownloadProgress({ phase: 'starting', completed: 0, total: images.length, failed: 0, percent: 0, detail: t('prepareWithEstimate', { action: asZip ? t('prepareZip') : t('prepareImages'), count: images.length, size: knownBytes ? formatBytes(knownBytes) : t('unknownSize'), unknown: unknownCount }) });
   try {
     const response = await chrome.runtime.sendMessage({
@@ -5116,7 +5134,7 @@ async function downloadImages(images, asZip, overrides = null) {
     updateRetryUI();
     if (response?.cancelled) {
       updateDownloadProgress({ phase: 'cancelled', completed: images.length, total: images.length, failed: state.retryImages.length, percent: 100, detail: t('taskCancelled') });
-      showToast(t('downloadCancelled'));
+      showToast(t('downloadCancelled'), { kind: 'success' });
       return;
     }
     if (!response?.ok) throw new Error(response?.error || t('downloadFailed'));
@@ -5125,7 +5143,7 @@ async function downloadImages(images, asZip, overrides = null) {
       updateDownloadProgress({ phase: 'complete', completed: images.length, total: images.length, failed: failed.length, percent: 100, detail: t('processedWithFailures', { count: images.length, failed: failed.length }) + reason });
       showToast(t('downloadStartedWithFailures', { count: failed.length }));
     }
-    else showToast(asZip ? t('zipStarted') : t('downloadStarted'));
+    else showToast(asZip ? t('zipStarted') : t('downloadStarted'), { kind: 'success' });
   } catch (error) {
     if (!state.retryImages.length) state.retryImages = [...images];
     updateRetryUI();
@@ -5213,7 +5231,7 @@ function dateStamp() {
 
 const TRANSLATIONS = {
   zh: {
-    page: '当前页面', library: '素材库', history: '历史', tasks: '任务', filterPreset: '筛选预设', selectionPreset: '选择预设', clear: '清除', width: '宽度', height: '高度', format: '格式', formatHint: '按文件类型查看', animated: '动态图', originalOnly: '仅显示原图候选', originalHint: '优先使用页面提供的高清地址', aspectRatio: '宽高比', allRatios: '全部比例', landscape: '横向图片', portrait: '纵向图片', square: '正方形', selectAll: '全选当前结果', sort: '排序', pageOrder: '页面顺序', widthDesc: '宽度：从大到小', heightDesc: '高度：从大到小', areaDesc: '尺寸：从大到小', nameAsc: '文件名：A–Z', searchPage: '搜索文件名、域名或 URL', noResults: '没有符合条件的图片', noResultsHint: '尝试放宽尺寸筛选，或重新扫描当前页面。', emptyNoImages: '这个页面没有发现图片', emptyNoImagesHint: '切换到包含图片的网页，或点击“重新扫描”再次尝试。', emptyFiltered: '图片都被筛选条件过滤了', emptyFilteredHint: '放宽尺寸、大小或格式条件，即可看到结果。', scanFailedEmpty: '扫描未完成', scanFailedEmptyHint: '当前页面可能无法访问，切换到普通网页后重试。', emptyClearFilters: '清除筛选条件', scanning: '正在扫描当前页面…', initializing: '正在准备扩展，请稍候…', initInterrupted: '正在准备扩展，请稍候再操作', shortcutHint: '快捷键：⌘/Ctrl+A 全选 · I 反选 · / 搜索 · R 重新扫描', libraryExactLabel: '精确数值', libraryExportLabel: '导出', libraryCleanupLabel: '清理', saveLocation: '下载时选择保存位置', downloadSupport: '支持普通文件与 ZIP', zipLayout: 'ZIP 分组', noGrouping: '不分组', bySite: '按网站', byFormat: '按格式', bySiteFormat: '按网站 / 格式', filenameTemplate: '文件名模板', dateFolder: '按日期建目录', json: '导出 JSON', csv: '导出 CSV', downloadSelected: '下载选中', zip: '下载 ZIP', zipNote: 'ZIP 会将当前选中的图片合并为一个文件，适合批量保存。', downloadAll: '张图片 · 全部下载', downloadAllHint: '无需选择，直接下载当前筛选结果', downloadAdvanced: '高级设置与批量管理', onboardingTitle: '三步开始采集', onboardingSteps: '① 自动扫描当前网页 ② 勾选需要的图片 ③ 点击下载或下载 ZIP', onboardingDismiss: '知道了',
+    page: '当前页面', library: '素材库', history: '历史', tasks: '任务', filterPreset: '筛选预设', selectionPreset: '选择预设', clear: '清除', width: '宽度', height: '高度', format: '格式', formatHint: '按文件类型查看', animated: '动态图', originalOnly: '仅显示原图候选', originalHint: '优先使用页面提供的高清地址', aspectRatio: '宽高比', allRatios: '全部比例', landscape: '横向图片', portrait: '纵向图片', square: '正方形', selectAll: '全选当前结果', sort: '排序', pageOrder: '页面顺序', widthDesc: '宽度：从大到小', heightDesc: '高度：从大到小', areaDesc: '尺寸：从大到小', nameAsc: '文件名：A–Z', searchPage: '搜索文件名、域名或 URL', noResults: '没有符合条件的图片', noResultsHint: '尝试放宽尺寸筛选，或重新扫描当前页面。', emptyNoImages: '这个页面没有发现图片', emptyNoImagesHint: '切换到包含图片的网页，或点击“重新扫描”再次尝试。', emptyFiltered: '图片都被筛选条件过滤了', emptyFilteredHint: '放宽尺寸、大小或格式条件，即可看到结果。', scanFailedEmpty: '扫描未完成', scanFailedEmptyHint: '当前页面可能无法访问，切换到普通网页后重试。', emptyClearFilters: '清除筛选条件', scanning: '正在扫描当前页面…', initializing: '正在准备扩展，请稍候…', initInterrupted: '正在准备扩展，请稍候再操作', shortcutHint: '快捷键：{modifier}+A 全选 · I 反选 · / 搜索 · R 重新扫描', libraryExactLabel: '精确数值', libraryExportLabel: '导出', libraryCleanupLabel: '清理', saveLocation: '下载时选择保存位置', downloadSupport: '支持普通文件与 ZIP', zipLayout: 'ZIP 分组', noGrouping: '不分组', bySite: '按网站', byFormat: '按格式', bySiteFormat: '按网站 / 格式', filenameTemplate: '文件名模板', dateFolder: '按日期建目录', json: '导出 JSON', csv: '导出 CSV', downloadSelected: '下载选中', zip: '下载 ZIP', zipNote: 'ZIP 会将当前选中的图片合并为一个文件，适合批量保存。', downloadAll: '张图片 · 全部下载', downloadAllHint: '无需选择，直接下载当前筛选结果', downloadAdvanced: '高级设置与批量管理', onboardingTitle: '三步开始采集', onboardingSteps: '① 自动扫描当前网页 ② 勾选需要的图片 ③ 点击下载或下载 ZIP', onboardingDismiss: '知道了',
     saveFilter: '保存筛选', deletePreset: '删除预设', saveSelection: '保存选择', invert: '反选', allCollections: '全部集合', uncategorized: '未分类',
     newCollection: '新建集合', exportLibrary: '导出收藏数据', importLibrary: '导入数据', taskCount: '个任务', activeTasks: '进行中', imageDownload: '图片下载', libraryTitle: '本地素材库', refresh: '刷新', allImages: '全部图片', librarySearch: '搜索图片、域名或标签', libraryMinWidth: '最小宽度', libraryMinHeight: '最小高度', libraryEmpty: '素材库还是空的', libraryEmptyHint: '在当前页面收藏图片，或从右键菜单收藏网页图片。', historyTitle: '最近活动', clearHistory: '清空历史', recentScans: '最近扫描', downloads: '下载记录', historyEmpty: '暂时没有历史记录', historyEmptyHint: '扫描网页或下载图片后，记录会显示在这里。', settings: '设置', settingsNote: '清空素材库会删除图片、缓存、收藏、标签和集合，但不会影响当前网页。', selected: '已选', images: '张图片', favorites: '收藏', collections: '个集合', cachedImages: '个缓存', cachedStorage: '缓存', storageUnavailable: '本地存储暂时不可用',
     exportFilteredJson: '导出筛选 JSON', exportFilteredCsv: '导出筛选 CSV', libraryDownloadSelected: '下载选中', libraryZipSelected: '下载 ZIP', libraryMaxWidth: '最大宽度', libraryMaxHeight: '最大高度', libraryMinSize: '最小 KB', libraryMaxSize: '最大 KB', libraryResultsEmpty: '当前筛选结果为空', libraryResultsExported: '筛选结果已导出', items: '项',
@@ -5228,7 +5246,7 @@ const TRANSLATIONS = {
     downloadZip: '下载 ZIP', submitted: '已提交', partialFailed: '部分失败 {count}', clearHistoryConfirm: '确定清空所有扫描和下载历史吗？', historyCleared: '历史记录已清空', historyClearFailed: '历史记录清理失败', taskCancelled: '任务已取消', cancelling: '正在取消任务…', downloadCancelled: '下载任务已取消', downloadFailed: '下载失败', downloadFailedRetry: '下载失败，请重试', prepareZip: '准备生成 ZIP…', prepareImages: '准备下载图片…', processedWithFailures: '已处理 {count} 张，失败 {failed}', downloadStartedWithFailures: '已开始下载，{count} 张图片失败，可点击重试', zipStarted: 'ZIP 已开始下载', downloadStarted: '下载已开始', compressing: '正在压缩', taskFailed: '任务失败', taskComplete: '任务完成', downloadProgress: '下载进度', processedProgress: '已处理 {completed}/{total}', noImagesToExport: '当前没有可导出的图片', exportStarted: '{type} 清单已开始下载', exportFailed: '清单导出失败', taskCenter: '下载任务中心', retryFailed: '重试失败任务', retryFailedItems: '重试失败项', taskEmpty: '暂时没有下载任务', taskEmptyHint: '发起图片或 ZIP 下载后，任务会显示在这里。', settingsTitle: '设置与存储', clearLibrary: '清空素材库', resetSettings: '重置设置', myFavorites: '我的收藏', bulkFavorite: '批量收藏', bulkTag: '添加标签', bulkCollection: '归档到集合', bulkDelete: '删除', closePreview: '关闭预览'
   },
   en: {
-    page: 'Current', library: 'Library', history: 'History', tasks: 'Tasks', filterPreset: 'Filter preset', selectionPreset: 'Selection preset', clear: 'Clear', width: 'Width', height: 'Height', format: 'Format', formatHint: 'Filter by file type', animated: 'Animated', originalOnly: 'Original candidates only', originalHint: 'Prefer high-resolution addresses from the page', aspectRatio: 'Aspect ratio', allRatios: 'All ratios', landscape: 'Landscape', portrait: 'Portrait', square: 'Square', selectAll: 'Select all results', sort: 'Sort', pageOrder: 'Page order', widthDesc: 'Width: largest first', heightDesc: 'Height: largest first', areaDesc: 'Area: largest first', nameAsc: 'Filename: A–Z', searchPage: 'Search filename, hostname or URL', noResults: 'No matching images', noResultsHint: 'Try widening the size range or scan the page again.', emptyNoImages: 'No images found on this page', emptyNoImagesHint: 'Open a page with images, or rescan to try again.', emptyFiltered: 'All images are filtered out', emptyFilteredHint: 'Widen the size, file-size or format filters to see results.', scanFailedEmpty: 'Scan did not complete', scanFailedEmptyHint: 'This page may be restricted. Try a regular webpage.', emptyClearFilters: 'Clear filters', scanning: 'Scanning current page…', initializing: 'Preparing the collector, please wait…', initInterrupted: 'Still preparing, please try again in a moment', shortcutHint: 'Shortcuts: ⌘/Ctrl+A select all · I invert · / search · R rescan', libraryExactLabel: 'Exact values', libraryExportLabel: 'Export', libraryCleanupLabel: 'Clean up', saveLocation: 'Ask where to save downloads', downloadSupport: 'Files and ZIP supported', zipLayout: 'ZIP folders', noGrouping: 'No folders', bySite: 'By site', byFormat: 'By format', bySiteFormat: 'By site / format', filenameTemplate: 'Filename template', dateFolder: 'Create date folder', json: 'Export JSON', csv: 'Export CSV', downloadSelected: 'Download selected', zip: 'Download ZIP', zipNote: 'Selected images will be combined into one ZIP archive.', downloadAll: 'images · download all', downloadAllHint: 'Download all filtered results without selecting', downloadAdvanced: 'Advanced settings & batch actions', onboardingTitle: 'Three steps to start', onboardingSteps: '① Scan the current page ② Pick the images you need ③ Download files or a ZIP', onboardingDismiss: 'Got it',
+    page: 'Current', library: 'Library', history: 'History', tasks: 'Tasks', filterPreset: 'Filter preset', selectionPreset: 'Selection preset', clear: 'Clear', width: 'Width', height: 'Height', format: 'Format', formatHint: 'Filter by file type', animated: 'Animated', originalOnly: 'Original candidates only', originalHint: 'Prefer high-resolution addresses from the page', aspectRatio: 'Aspect ratio', allRatios: 'All ratios', landscape: 'Landscape', portrait: 'Portrait', square: 'Square', selectAll: 'Select all results', sort: 'Sort', pageOrder: 'Page order', widthDesc: 'Width: largest first', heightDesc: 'Height: largest first', areaDesc: 'Area: largest first', nameAsc: 'Filename: A–Z', searchPage: 'Search filename, hostname or URL', noResults: 'No matching images', noResultsHint: 'Try widening the size range or scan the page again.', emptyNoImages: 'No images found on this page', emptyNoImagesHint: 'Open a page with images, or rescan to try again.', emptyFiltered: 'All images are filtered out', emptyFilteredHint: 'Widen the size, file-size or format filters to see results.', scanFailedEmpty: 'Scan did not complete', scanFailedEmptyHint: 'This page may be restricted. Try a regular webpage.', emptyClearFilters: 'Clear filters', scanning: 'Scanning current page…', initializing: 'Preparing the collector, please wait…', initInterrupted: 'Still preparing, please try again in a moment', shortcutHint: 'Shortcuts: {modifier}+A select all · I invert · / search · R rescan', libraryExactLabel: 'Exact values', libraryExportLabel: 'Export', libraryCleanupLabel: 'Clean up', saveLocation: 'Ask where to save downloads', downloadSupport: 'Files and ZIP supported', zipLayout: 'ZIP folders', noGrouping: 'No folders', bySite: 'By site', byFormat: 'By format', bySiteFormat: 'By site / format', filenameTemplate: 'Filename template', dateFolder: 'Create date folder', json: 'Export JSON', csv: 'Export CSV', downloadSelected: 'Download selected', zip: 'Download ZIP', zipNote: 'Selected images will be combined into one ZIP archive.', downloadAll: 'images · download all', downloadAllHint: 'Download all filtered results without selecting', downloadAdvanced: 'Advanced settings & batch actions', onboardingTitle: 'Three steps to start', onboardingSteps: '① Scan the current page ② Pick the images you need ③ Download files or a ZIP', onboardingDismiss: 'Got it',
     saveFilter: 'Save filter', deletePreset: 'Delete preset', saveSelection: 'Save selection', invert: 'Invert', allCollections: 'All collections', uncategorized: 'Uncategorized',
     newCollection: 'New collection', exportLibrary: 'Export library', importLibrary: 'Import data', taskCount: 'tasks', activeTasks: 'active', imageDownload: 'Image download', libraryTitle: 'Local library', refresh: 'Refresh', allImages: 'All images', librarySearch: 'Search images, sites or tags', libraryMinWidth: 'Min width', libraryMinHeight: 'Min height', libraryEmpty: 'Your library is empty', libraryEmptyHint: 'Favorite an image on this page or use the context menu to save one.', historyTitle: 'Recent activity', clearHistory: 'Clear history', recentScans: 'Recent scans', downloads: 'Downloads', historyEmpty: 'No activity yet', historyEmptyHint: 'Scan a page or download an image to see activity here.', settings: 'Settings', settingsNote: 'Clearing the library removes images, cached files, favorites, tags, and collections, but does not affect the current webpage.', selected: 'Selected', images: 'images', favorites: 'favorites', collections: 'collections', cachedImages: 'cached', cachedStorage: 'cache', storageUnavailable: 'Local storage is unavailable',
     exportFilteredJson: 'Export filtered JSON', exportFilteredCsv: 'Export filtered CSV', libraryDownloadSelected: 'Download selected', libraryZipSelected: 'Download ZIP', libraryMaxWidth: 'Max width', libraryMaxHeight: 'Max height', libraryMinSize: 'Min KB', libraryMaxSize: 'Max KB', libraryResultsEmpty: 'No filtered images', libraryResultsExported: 'Filtered results exported', items: 'items',
@@ -5451,8 +5469,12 @@ Object.assign(TRANSLATIONS.en, {
   previewCopyAll: 'Copy all addresses', previewOpenSource: 'Open source page', previewDownload: 'Download image', previewEditTags: 'Edit tags', ariaMinAspect: 'Minimum aspect ratio', ariaMaxAspect: 'Maximum aspect ratio', ariaSourceFilter: 'Filter by discovery source', ariaZipLayout: 'ZIP folder grouping', ariaConflictAction: 'File conflict handling', ariaSmartCollectionFilter: 'Smart collection filter', ariaLibrarySearch: 'Search the library', ariaSmartCollectionManager: 'Smart collection management', ariaLibraryFormat: 'Filter by format', ariaLibraryMinWidth: 'Library minimum width', ariaLibraryMaxWidth: 'Library maximum width', ariaLibraryMinHeight: 'Library minimum height', ariaLibraryMaxHeight: 'Library maximum height', ariaLibraryMinSize: 'Library minimum file size in KB', ariaLibraryMaxSize: 'Library maximum file size in KB', ariaLibrarySort: 'Library sort', ariaSizeDistribution: 'File size distribution', ariaLibraryMinAspect: 'Library minimum aspect ratio', ariaLibraryMaxAspect: 'Library maximum aspect ratio', ariaAspectDistribution: 'Aspect ratio distribution', ariaHistory: 'Scan and download history', ariaSettings: 'Extension settings', ariaScanRules: 'Scan rules', ariaSiteAdapters: 'Site adapter rules', ariaSyncSettings: 'Settings sync', ariaImageDetails: 'Image details', similarThresholdLabel: 'Similarity threshold', cleanupInvalidAction: 'Clear invalid', cleanupUnfavoritedAction: 'Clear non-favorited', cleanupDuplicatesAction: 'Clear duplicates', dataOperationFailed: 'Local data operation failed; see the extension console for details', cacheWriteFailedQuota: 'The local cache is full, so image copies could not be saved', cacheWriteFailedTooLarge: 'The image exceeds the per-item cache limit and was not saved', cacheWriteFailedGeneric: 'Cache writes failed {count} time(s)'
 });
 
-Object.assign(TRANSLATIONS.zh, { taskPageSummary: '第 {page} 页 · 本页 {count} 项 / 共 {total} 项' });
-Object.assign(TRANSLATIONS.en, { taskPageSummary: 'Page {page} · {count} shown / {total} total' });
+Object.assign(TRANSLATIONS.zh, { disabledSmartCollection: '{name}（已停用）', bulkDeleteCountConfirm: '确定删除选中的 {count} 项素材吗？其中 {hidden} 项被当前筛选隐藏。', taskPageSummary: '第 {page} 页 · 本页 {count} 项 / 共 {total} 项' });
+Object.assign(TRANSLATIONS.en, { disabledSmartCollection: '{name} (Disabled)', bulkDeleteCountConfirm: 'Delete {count} selected resources? {hidden} are hidden by the current filters.', taskPageSummary: 'Page {page} · {count} shown / {total} total' });
+
+function platformShortcutModifier(platform = navigator.userAgentData?.platform || navigator.platform || '') {
+  return /mac|iphone|ipad/i.test(platform) ? '⌘' : 'Ctrl';
+}
 
 function t(key, values = {}) {
   const raw = TRANSLATIONS[state.language]?.[key] ?? TRANSLATIONS.zh[key] ?? key;
@@ -5494,7 +5516,7 @@ function applyLanguage() {
   els.zoomOut?.setAttribute('aria-label', state.language === 'en' ? 'Zoom out' : '缩小');
   document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-CN';
   setText(els.initGateLabel, t('initializing'));
-  setText(els.shortcutHint, t('shortcutHint'));
+  setText(els.shortcutHint, t('shortcutHint', { modifier: platformShortcutModifier() }));
   setText(els.language, state.language === 'en' ? '中' : 'EN');
   if (els.language) els.language.title = t('switchLanguage');
   if (els.refresh) {
@@ -5819,7 +5841,7 @@ function updateScanStatus() {
   setScanStatusText(`${t('imageCount', { count: state.images.length })}${state.duplicateCount ? ` · ${t('duplicates', { count: state.duplicateCount })}` : ''}`, 'complete');
 }
 function fileName(url) { try { return decodeURIComponent(new URL(url).pathname.split('/').pop() || 'image'); } catch { return 'image'; } }
-function getDomainLetter(url) { try { return new URL(url).hostname.replace(/^www\./, '').slice(0, 1).toUpperCase() || '◎'; } catch { return '◎'; } }
+function getDomainLetter(url) { try { return new URL(url).hostname.replace(/^www\./, '').slice(0, 1).toUpperCase() || ''; } catch { return ''; } }
 function showToast(message, { kind = 'info' } = {}) {
   clearTimeout(state.toastTimer);
   els.toast.textContent = message;

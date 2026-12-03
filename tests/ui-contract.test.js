@@ -21,3 +21,28 @@ test('UI guard rejects packaging omissions, incorrect cascade and bypassed share
   assert.ok(checkWith('popup.js', (s) => `${s}\nwindow.prompt('name')`).some((m) => m.includes('shared dialog')));
   assert.ok(checkWith('popup.css', (s) => `${s}\n.bad { display:none !important; }`).some((m) => m.includes('!important')));
 });
+
+
+test('UI guard rejects relative lengths, token-file components and inline style bypasses', () => {
+  for (const unit of ['rem', 'em', 'pt', 'cm', 'ch']) {
+    assert.ok(checkWith('popup.css', (s) => `${s}\n.bad { gap:.4375${unit}; }`).some((m) => m.includes('dimension')), unit);
+  }
+  assert.ok(checkWith('ui-tokens.css', (s) => `${s}\nbutton { border-radius:7px; }`).some((m) => m.includes('Token stylesheet')));
+  for (const source of [
+    "node.style.setProperty('color', '#ff0000');",
+    "node.style['setProperty']('--color-danger', '#fff');",
+    "node.style.setProperty('--space-2', '7rem');",
+    "node.style.width = '13rem';",
+    "node.style['fontSize'] = '7px';",
+    "node.style[property] = value;",
+    "node.setAttribute('style', 'color:red');",
+    "Object.assign(node.style, { color: 'red' });"
+  ]) assert.ok(checkWith('popup.js', (s) => `${s}\n${source}`).length, source);
+});
+
+test('UI guard inspects every linked stylesheet and allows dynamic data geometry', () => {
+  const css = 'button { color:#fff; }';
+  const errors = checkUIContract((name) => name === 'extra.css' ? css : name === 'popup.html' ? read(name).replace('</head>', '<link rel="stylesheet" href="extra.css" /></head>') : read(name));
+  assert.ok(errors.some((m) => m.includes('extra.css') && m.includes('raw color')));
+  assert.deepEqual(checkWith('popup.js', (s) => `${s}\nnode.style.width = percentage + '%'; node.style.setProperty('--menu-left', position + 'px');`), []);
+});

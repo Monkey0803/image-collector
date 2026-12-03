@@ -12,7 +12,7 @@
     <main class="app-shell" data-view="page">
       <header class="topbar"><strong id="workspaceViewTitle" hidden></strong>
         <div class="topbar-identity" aria-label="当前页面">
-          <span class="page-icon" id="pageIcon">◎</span>
+          <span class="page-icon" id="pageIcon" data-ui-icon="page"></span>
           <div class="page-copy">
             <strong id="pageTitle">正在读取当前页面</strong>
             <span id="pageUrl">—</span>
@@ -22,7 +22,7 @@
           <button id="scopeIndicator" class="scope-indicator" type="button" hidden></button>
           <span id="scanStatus" class="scan-status">扫描中</span>
           <button id="languageButton" class="language-button" type="button" title="切换语言">EN</button>
-          <button id="refreshButton" class="icon-button scan-action" type="button" title="重新扫描" aria-label="重新扫描"><span aria-hidden="true">↻</span><span class="scan-action-label">重新扫描</span></button>
+          <button id="refreshButton" class="icon-button scan-action" type="button" title="重新扫描" aria-label="重新扫描"><span aria-hidden="true" data-ui-icon="refresh"></span><span class="scan-action-label">重新扫描</span></button>
         </div>
       </header>
 
@@ -31,15 +31,15 @@
 
       <div id="onboardingHint" class="onboarding-hint" role="status" hidden>
         <div class="onboarding-copy"><strong id="onboardingTitle">三步开始采集</strong><span id="onboardingSteps">扫描当前网页 · 勾选需要的图片 · 点击下载或下载 ZIP</span></div>
-        <button id="onboardingClose" class="onboarding-close" type="button" aria-label="知道了">×</button>
+        <button id="onboardingClose" class="onboarding-close" type="button" aria-label="知道了" data-ui-icon="close"></button>
       </div>
 
       <nav class="view-switcher" aria-label="视图切换">
-        <button data-wb-aria="page" id="pageViewButton" class="view-tab active" type="button" aria-selected="true" title="当前页面"><span class="view-tab-icon" aria-hidden="true">▤</span><span class="view-tab-text">当前页面</span></button>
-        <button data-wb-aria="library" id="libraryViewButton" class="view-tab" type="button" aria-selected="false" title="素材库"><span class="view-tab-icon" aria-hidden="true">★</span><span class="view-tab-text">素材库</span><span id="favoriteCount">0</span></button>
-        <button data-wb-aria="history" id="historyViewButton" class="view-tab" type="button" aria-selected="false" title="历史"><span class="view-tab-icon" aria-hidden="true">◷</span><span class="view-tab-text">历史</span></button>
-        <button data-wb-aria="tasks" id="taskViewButton" class="view-tab" type="button" aria-selected="false" title="任务"><span class="view-tab-icon" aria-hidden="true">⇩</span><span class="view-tab-text">任务</span></button>
-        <button data-wb-aria="settings" id="settingsViewButton" class="view-tab" type="button" aria-selected="false" title="设置"><span class="view-tab-icon" aria-hidden="true">⚙</span><span class="view-tab-text">设置</span></button>
+        <button data-wb-aria="page" id="pageViewButton" class="view-tab active" type="button" aria-selected="true" title="当前页面"><span class="view-tab-icon" aria-hidden="true"></span><span class="view-tab-text">当前页面</span></button>
+        <button data-wb-aria="library" id="libraryViewButton" class="view-tab" type="button" aria-selected="false" title="素材库"><span class="view-tab-icon" aria-hidden="true"></span><span class="view-tab-text">素材库</span><span id="favoriteCount">0</span></button>
+        <button data-wb-aria="history" id="historyViewButton" class="view-tab" type="button" aria-selected="false" title="历史"><span class="view-tab-icon" aria-hidden="true"></span><span class="view-tab-text">历史</span></button>
+        <button data-wb-aria="tasks" id="taskViewButton" class="view-tab" type="button" aria-selected="false" title="任务"><span class="view-tab-icon" aria-hidden="true"></span><span class="view-tab-text">任务</span></button>
+        <button data-wb-aria="settings" id="settingsViewButton" class="view-tab" type="button" aria-selected="false" title="设置"><span class="view-tab-icon" aria-hidden="true"></span><span class="view-tab-text">设置</span></button>
       </nav>
 
       <details id="multiPagePanel" class="multi-page-panel">
@@ -166,9 +166,9 @@
           <span id="resultCount" class="result-count">0 张图片</span>
           <label class="select-all"><input id="selectAll" type="checkbox" /><span>全选</span></label>
           <span id="selectedSummary" class="selection-summary">已选 0</span>
-          <button id="videoQuickFilter" class="video-quick-filter" type="button" aria-pressed="false" title="只看视频"><span class="video-quick-icon">▶</span><span id="videoQuickLabel">视频</span><strong id="videoQuickCount">0</strong></button>
+          <button id="videoQuickFilter" class="video-quick-filter" type="button" aria-pressed="false" title="只看视频"><span class="video-quick-icon" data-ui-icon="play"></span><span id="videoQuickLabel">视频</span><strong id="videoQuickCount">0</strong></button>
           <label class="search-box" aria-label="搜索图片">
-            <span aria-hidden="true">⌕</span>
+            <span aria-hidden="true" data-ui-icon="search"></span>
             <input id="searchInput" type="search" placeholder="搜索文件名、域名或 URL" autocomplete="off" />
           </label>
           <label class="sort-control">
@@ -187,14 +187,14 @@
             <button id="saveSelectionPreset" class="subtle-button" type="button">保存选择</button>
             <button id="invertSelection" class="subtle-button" type="button">反选</button>
             </div>
-            <p id="shortcutHint" class="shortcut-hint">快捷键：⌘/Ctrl+A 全选 · I 反选 · / 搜索 · R 重新扫描</p>
+            <p id="shortcutHint" class="shortcut-hint">快捷键：全选 · 反选 · 搜索 · 重新扫描</p>
           </details>
         </div>
         <span id="pageLoadedCount" class="wb-loaded-count"></span>
         <div id="imageGrid" class="image-grid"></div>
         <button id="loadMoreImages" class="load-more-button" type="button" hidden>加载更多</button>
         <div id="emptyState" class="empty-state" hidden>
-          <div class="empty-icon">◌</div>
+          <div class="empty-icon" data-ui-icon="search" aria-hidden="true"></div>
           <strong>没有符合条件的图片</strong>
           <span>尝试放宽尺寸筛选，或重新扫描当前页面。</span>
           <button id="emptyClearFilters" class="primary-button" type="button" hidden>清除筛选条件</button>
@@ -245,7 +245,7 @@
           <select id="librarySmartCollection" aria-label="智能集合筛选"><option value="">智能集合</option></select>
           <select id="libraryCollection" aria-label="按集合筛选"><option value="">全部集合</option></select>
           <label class="search-box" aria-label="搜索素材库">
-            <span aria-hidden="true">⌕</span>
+            <span aria-hidden="true" data-ui-icon="search"></span>
             <input id="librarySearch" type="search" placeholder="搜索图片、域名或标签" autocomplete="off" />
           </label>
         </div>
@@ -272,7 +272,7 @@
               <label class="smart-field"><span id="smartRuleLogicLabel">条件关系</span><select id="smartCollectionLogic"><option value="AND">同时满足（AND）</option><option value="OR">满足任一（OR）</option></select></label>
             </div>
             <div class="smart-condition-heading"><strong id="smartConditionsLabel">筛选条件</strong><button id="addSmartCondition" class="subtle-button" type="button">添加条件</button></div>
-            <div id="smartConditionList" class="smart-condition-list"></div>
+            <div id="smartConditionList" class="smart-condition-list" role="group" aria-labelledby="smartConditionsLabel" tabindex="-1"></div>
             <div id="smartRulePreview" class="smart-rule-preview" aria-live="polite">命中预览：0 张图片</div>
             <div class="smart-editor-actions">
               <button id="cancelSmartCollection" class="subtle-button" type="button">取消</button>
@@ -338,7 +338,7 @@
         <div id="libraryGrid" class="image-grid library-grid"></div>
         <button id="loadMoreLibrary" class="load-more-button" type="button" hidden>加载更多</button>
         <div id="libraryEmpty" class="empty-state" hidden>
-          <div class="empty-icon">☆</div>
+          <div class="empty-icon" data-ui-icon="star" aria-hidden="true"></div>
           <strong>素材库还是空的</strong>
           <span>在当前页面收藏图片，或从右键菜单收藏网页图片。</span>
           <button id="clearLibraryViewFilters" class="subtle-button" type="button" data-wb-label="clearLibraryFilters">查看全部素材</button>
@@ -362,7 +362,7 @@
           <div id="downloadHistory" class="history-list"></div>
         </div>
         <div id="historyEmpty" class="empty-state" hidden>
-          <div class="empty-icon">◷</div>
+          <div class="empty-icon" data-ui-icon="history" aria-hidden="true"></div>
           <strong>暂时没有历史记录</strong>
           <span>扫描网页或下载图片后，记录会显示在这里。</span>
         </div>
@@ -385,7 +385,7 @@
         <div class="wb-task-pagination"><button id="previousTaskPage" class="subtle-button" type="button" data-wb-label="previousPage" disabled>上一页</button><span id="taskPageSummary" role="status" aria-live="polite"></span><button id="nextTaskPage" class="subtle-button" type="button" data-wb-label="nextPage" disabled>下一页</button></div>
         <div id="taskList" class="history-list"></div>
         <div id="taskEmpty" class="empty-state" hidden>
-          <div class="empty-icon">↓</div>
+          <div class="empty-icon" data-ui-icon="tasks" aria-hidden="true"></div>
           <strong>暂时没有下载任务</strong>
           <span>发起图片或 ZIP 下载后，任务会显示在这里。</span>
         </div>
@@ -512,12 +512,12 @@
       <div id="previewModal" class="preview-modal" hidden role="dialog" aria-modal="true" aria-labelledby="previewTitle">
         <div class="preview-backdrop" data-close-preview></div>
         <div class="preview-dialog">
-          <div class="preview-header"><strong id="previewTitle">图片预览</strong><button id="closePreview" class="icon-button light" type="button" aria-label="关闭预览">×</button></div>
+          <div class="preview-header"><strong id="previewTitle">图片预览</strong><button id="closePreview" class="icon-button light" type="button" aria-label="关闭预览" data-ui-icon="close"></button></div>
           <div class="preview-stage"><span id="previewAnimatedBadge" class="preview-animated-badge" hidden></span><img id="previewImage" alt="图片预览" /><video id="previewVideo" class="preview-video" muted loop playsinline controls hidden></video><div id="previewError" class="preview-error" hidden><span id="previewErrorText">预览不可用</span><small id="previewErrorDetail"></small><div class="preview-error-actions"><button id="retryPreview" type="button">重新加载</button><button id="openPreviewPage" type="button">使用网页地址</button></div></div></div>
           <div class="preview-body">
             <div class="preview-toolbar">
-              <button id="previewPrevious" type="button" aria-label="上一张">‹</button><span id="previewPosition">1 / 1</span><button id="previewNext" type="button" aria-label="下一张">›</button>
-              <button id="zoomOut" type="button" aria-label="缩小">−</button><span id="zoomValue">100%</span><button id="zoomIn" type="button" aria-label="放大">＋</button><button id="zoomReset" type="button">重置</button>
+              <button id="previewPrevious" type="button" aria-label="上一张" data-ui-icon="previous"></button><span id="previewPosition">1 / 1</span><button id="previewNext" type="button" aria-label="下一张" data-ui-icon="next"></button>
+              <button id="zoomOut" type="button" aria-label="缩小" data-ui-icon="minus"></button><span id="zoomValue">100%</span><button id="zoomIn" type="button" aria-label="放大" data-ui-icon="plus"></button><button id="zoomReset" type="button">重置</button>
             </div>
             <p id="previewMeta" class="preview-meta"></p>
             <div class="preview-actions"><button id="copyImageUrl" class="secondary-button" type="button">复制原图地址</button><button id="openImageUrl" class="primary-button" type="button">在新标签页打开</button></div>
@@ -529,7 +529,7 @@
       <div id="batchActionModal" class="batch-action-modal" hidden role="dialog" aria-modal="true" aria-labelledby="batchActionTitle" aria-describedby="batchActionDescription">
         <div class="batch-action-backdrop" data-close-batch-action></div>
         <form id="batchActionForm" class="batch-action-dialog">
-          <div class="batch-action-header"><div><p class="eyebrow">BATCH ACTION</p><strong id="batchActionTitle">批量操作</strong></div><button id="batchActionClose" class="icon-button light" type="button" aria-label="关闭">×</button></div>
+          <div class="batch-action-header"><div><p class="eyebrow">BATCH ACTION</p><strong id="batchActionTitle">批量操作</strong></div><button id="batchActionClose" class="icon-button light" type="button" aria-label="关闭" data-ui-icon="close"></button></div>
           <div class="batch-action-body">
           <p id="batchActionDescription" class="batch-action-description">已选择 0 张图片</p>
           <label id="batchActionTagField" class="batch-action-field"><span id="batchActionTagLabel">标签名称</span><input id="batchActionTagInput" aria-describedby="batchActionError" type="text" maxlength="40" autocomplete="off" /></label>

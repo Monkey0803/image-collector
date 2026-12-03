@@ -690,7 +690,7 @@ test('translation table has no unexpected key overwrites (shortcutHint regressio
 
   // The settings page must reference the dedicated key, not the legend key.
   assert.match(popup, /els\.shortcutStatus\)\s+els\.shortcutStatus\.textContent = t\('shortcutPageHint'\)/);
-  assert.match(popup, /setText\(els\.shortcutHint, t\('shortcutHint'\)\)/);
+  assert.match(popup, /setText\(els\.shortcutHint, t\('shortcutHint', \{ modifier: platformShortcutModifier\(\) \}\)\)/);
 });
 
 test('text scale follows the active tab zoom without scaling the whole panel', () => {

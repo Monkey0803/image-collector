@@ -2,7 +2,7 @@
 const WorkbenchUI = (() => {
   const messages = {
     zh: {
-      submitFailed: '保存失败，输入已保留，请重试。', inputRequired: '请输入内容', streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
+      retry: '重试', configSyncFailed: '已保存到本机，但同步失败。请重试同步。', configSaveFailed: '设置未能保存到本机，请重试；当前输入已保留。', submitFailed: '保存失败，输入已保留，请重试。', inputRequired: '请输入内容', streamingSeparate: '流媒体会单独合并保存，其余项目按所选方式下载。', previousPage: '上一页', nextPage: '下一页', exports: '结果导出', downloadSettings: '下载设置', grid: '缩略图大小', small: '小', standard: '标准', large: '大', files: '文件', zip: 'ZIP',
       selected: '下载选中', results: '下载当前结果', items: '项', hidden: '项被筛选隐藏',
       keepVisible: '仅保留当前结果', clearSelection: '清除选择', viewTasks: '查看任务',
       scope: '采集范围', filters: '筛选', advancedFilters: '更多筛选', libraryManage: '集合与数据管理',
@@ -17,7 +17,7 @@ const WorkbenchUI = (() => {
       clearLibraryFilters: '查看全部素材', page: '当前页面', library: '素材库', history: '历史', tasks: '任务', settings: '设置'
     },
     en: {
-      submitFailed: 'Could not save. Your input is preserved; try again.', inputRequired: 'Enter a value', streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
+      retry: 'Retry', configSyncFailed: 'Saved locally, but cloud sync failed. Retry syncing.', configSaveFailed: 'Settings could not be saved locally. Your input is preserved; try again.', submitFailed: 'Could not save. Your input is preserved; try again.', inputRequired: 'Enter a value', streamingSeparate: 'Streams are merged and saved separately; other items use the selected format.', previousPage: 'Previous', nextPage: 'Next', exports: 'Export results', downloadSettings: 'Download settings', grid: 'Thumbnail size', small: 'Small', standard: 'Standard', large: 'Large', files: 'Files', zip: 'ZIP',
       selected: 'Download selected', results: 'Download results', items: 'items', hidden: 'hidden by filters',
       keepVisible: 'Keep visible only', clearSelection: 'Clear selection', viewTasks: 'View tasks',
       scope: 'Capture scope', filters: 'Filters', advancedFilters: 'More filters', libraryManage: 'Collections & data',
@@ -47,6 +47,9 @@ const WorkbenchUI = (() => {
     next: '<path d="m9 5 7 7-7 7"/>',
     minus: '<path d="M5 12h14"/>',
     plus: '<path d="M5 12h14M12 5v14"/>',
+    edit: '<path d="m4 16 12-12 4 4L8 20H4zM14 6l4 4"/>',
+    enabled: '<circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/>',
+    disabled: '<circle cx="12" cy="12" r="9"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>'
   };
   function icon(name) {
@@ -61,6 +64,34 @@ const WorkbenchUI = (() => {
   function translate(language) {
     document.querySelectorAll('[data-wb-label]').forEach((node) => { node.textContent = label(language, node.dataset.wbLabel); });
     document.querySelectorAll('[data-wb-aria]').forEach((node) => { node.setAttribute('aria-label', label(language, node.dataset.wbAria)); });
+  }
+  function clearFieldError(field) {
+    if (!field) return;
+    const id = `${field.id}Error`;
+    document.getElementById(id)?.remove();
+    field.removeAttribute('aria-invalid');
+    const described = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter((value) => value && value !== id);
+    if (described.length) field.setAttribute('aria-describedby', described.join(' '));
+    else field.removeAttribute('aria-describedby');
+  }
+  function fieldError(field, message) {
+    if (!field) return;
+    clearFieldError(field);
+    const error = document.createElement('small'); error.id = `${field.id}Error`; error.className = 'form-error'; error.setAttribute('role', 'alert'); error.textContent = message;
+    field.after(error); field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', [field.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+  }
+  function clearFormNotice(host) { host?.querySelector(':scope > .form-notice')?.remove(); }
+  function formNotice(host, message, retry, language) {
+    if (!host) return;
+    clearFormNotice(host);
+    const notice = document.createElement('div'); notice.className = 'form-notice';
+    const text = document.createElement('span'); text.setAttribute('role', 'alert'); text.textContent = message; notice.append(text);
+    if (retry) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle-button'; button.textContent = label(language, 'retry');
+      button.addEventListener('click', async () => { button.disabled = true; try { await retry(); } finally { button.disabled = false; } }); notice.append(button);
+    }
+    host.append(notice);
   }
   function downloadBar(host, actions) {
     const existingSubmit = host.querySelector('#downloadButton');
@@ -102,5 +133,5 @@ const WorkbenchUI = (() => {
       }
     };
   }
-  return { label, icon, translate, downloadBar };
+  return { label, icon, translate, downloadBar, fieldError, clearFieldError, formNotice, clearFormNotice };
 })();

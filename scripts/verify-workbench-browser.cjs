@@ -8,6 +8,7 @@ const os = require('node:os');
 const http = require('node:http');
 const root = path.resolve(__dirname, '..');
 const { verifyReliability, waitForBrowser } = require('./browser-reliability-checks.cjs');
+const { verifyAgentsFollowup } = require('./browser-agents-checks.cjs');
 const { verifyUIContract } = require('./browser-ui-checks.cjs');
 const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
 
@@ -109,7 +110,8 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     await page.locator('#libraryViewButton').click();
     await page.locator('#libraryScope').selectOption('all');
     await page.waitForFunction(() => state.libraryResults.length === 18);
-    const libraryCard = page.locator('#libraryGrid .library-card').first();
+    const libraryCardUrl = await page.locator('#libraryGrid .library-card').first().getAttribute('data-resource-url');
+    const libraryCard = page.locator(`#libraryGrid .library-card[data-resource-url=${JSON.stringify(libraryCardUrl)}]`);
     await libraryCard.locator('.library-card-check').check();
     await page.locator('#librarySearch').fill('no-match-at-all');
     await page.waitForFunction(() => state.libraryResults.length === 0);
@@ -240,7 +242,7 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     fs.copyFileSync(report.filename, path.join(output, 'verified-failure-report.json'));
     const oldCalls = await page.evaluate(() => qaDownloadCalls.length);
     await page.locator('#retryAllTasks').click();
-    await page.waitForFunction((count) => qaDownloadCalls.length >= count + 3, oldCalls);
+    await page.waitForFunction((count) => qaDownloadCalls.slice(count).filter((call) => call.images.some((image) => image.url.endsWith('/image-0.svg'))).length >= 3, oldCalls);
     const retryCalls = await page.evaluate((count) => qaDownloadCalls.slice(count), oldCalls);
     assert.ok(retryCalls.filter((call) => call.images.some((image) => image.url.endsWith('/image-0.svg'))).length >= 3);
     console.log('PASS: task paging UI, stable older page on insertion, full-history report and retry all');
@@ -298,6 +300,7 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     console.log(`PASS: ${layoutChecks} layout combinations, two-column defaults, enlarged text, compact/reduced motion grid persistence and primary-action contrast`);
 
     await verifyUIContract({ page, source, output });
+    await verifyAgentsFollowup({ page, context, output });
 
     // Capture the main result and settings views for visual review.
     await page.setViewportSize({ width: 400, height: 900 });
