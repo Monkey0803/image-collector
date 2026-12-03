@@ -264,7 +264,8 @@
       noteCacheWriteFailure('invalid');
       return false;
     }
-    if (blob.size > MAX_CACHE_ENTRY_BYTES) {
+    const entryLimit = /^video\//i.test(metadata.mime || blob.type || '') ? MAX_CACHE_BYTES : MAX_CACHE_ENTRY_BYTES;
+    if (blob.size > entryLimit) {
       noteCacheWriteFailure('too-large');
       return false;
     }

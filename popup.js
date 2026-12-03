@@ -3131,7 +3131,7 @@ function updatePreviewContent(image) {
     els.previewAnimatedBadge.hidden = !isVideo;
     els.previewAnimatedBadge.textContent = t('animated');
   }
-  els.previewTitle.textContent = fileName(primaryUrl);
+  els.previewTitle.textContent = image.name || fileName(primaryUrl);
   els.previewMeta.textContent = (image.width && image.height ? image.width + ' × ' + image.height + 'px' : t('unknownSize')) + ' · ' + formatLabel(image.format) + (image.original ? ' · ' + t('original') : '');
   renderPreviewDetails(image);
   updatePreviewZoom();
@@ -3215,6 +3215,7 @@ async function loadPreviewWithFallback(image, options = {}) {
   const clearPreviewTimeout = () => { if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; } };
   releasePreviewObjectUrl();
   els.previewError.hidden = true;
+  els.retryPreview.disabled = false;
   if (els.previewErrorDetail) els.previewErrorDetail.textContent = '';
   els.previewImage.onerror = null;
   els.previewImage.onload = null;
@@ -3223,6 +3224,22 @@ async function loadPreviewWithFallback(image, options = {}) {
   els.previewVideo.pause();
   els.previewVideo.removeAttribute('src');
   media.hidden = false;
+  if (image.youtubeId) {
+    // A detached src can leave its last decoded frame visible until load().
+    media.hidden = true;
+    media.load();
+    els.previewError.hidden = false;
+    els.previewErrorText.textContent = t('youtubePreviewLoading');
+    els.retryPreview.disabled = true;
+    if (!options.retry && await loadPreviewFromCache(image, token)) { els.retryPreview.disabled = false; return; }
+    if (token !== previewLoadToken) return;
+    const cached = await requestImageCache(image);
+    if (token !== previewLoadToken) return;
+    els.retryPreview.disabled = false;
+    if (cached?.ok && await loadPreviewFromCache(image, token)) return;
+    if (token === previewLoadToken) showPreviewError(cached?.error || t('previewFailureHint', {count:0}));
+    return;
+  }
   await preparePreviewRequest(image);
   if (token !== previewLoadToken) return;
   const startMedia = (url) => {
@@ -3278,7 +3295,7 @@ function openPreviewLegacy(image) {
   state.preview = image;
   state.previewZoom = 1;
   els.previewImage.alt = image.alt || t('imagePreview');
-  els.previewTitle.textContent = fileName(primaryUrl);
+  els.previewTitle.textContent = image.name || fileName(primaryUrl);
   els.previewMeta.textContent = `${image.width && image.height ? `${image.width} × ${image.height}px` : t('unknownSize')} · ${formatLabel(image.format)}${image.original ? ` · ${t('original')}` : ''}`;
   updatePreviewZoom();
   els.previewModal.hidden = false;
@@ -3451,8 +3468,14 @@ async function scanOneTab(tab, scanId, quiet, pageIndex) {
   const results = await withTimeout(
     async () => {
       const target = { tabId: tab.id, allFrames: true };
+      let youtubeVideos = [];
+      if (YouTubeCore.videoId(tab.url)) {
+        const response = await chrome.runtime.sendMessage({ type: 'resolveYouTubeVideo', pageUrl: tab.url, language: state.language });
+        if (response?.ok) youtubeVideos = response.videos;
+        else if (!quiet) showToast(response?.error || t('scanFailed'));
+      }
       await chrome.scripting.executeScript({ target, files: ['media-core.js'] });
-      return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll, language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '' }] });
+      return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll, language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '', youtubeVideos }] });
     },
     quiet ? 30000 : 15000,
     t('scanTimeout')
@@ -4015,7 +4038,11 @@ async function collectPageImages(options = {}) {
       sourceElement: options.sourceElement || '',
       iframe: window.self !== window.top,
       cacheState: 'unknown',
-      format: formatFromUrl(url),
+      format: options.format || formatFromUrl(url),
+      mime: options.mime || '',
+      name: options.name || '',
+      youtubeId: options.youtubeId || '',
+      youtubeItag: options.youtubeItag || 0,
       // 3.7.1：页面侧 performance 嗅探出的媒体记录。用于“视频”分类筛选、
       // 跳过图片尺寸探测，以及把 m3u8/mpd 分流到分片下载链路。
       videoMedia: Boolean(options.videoMedia),
@@ -4212,6 +4239,11 @@ async function collectPageImages(options = {}) {
     if (!raw) continue;
     const rect = element.getBoundingClientRect?.() || { width: 0, height: 0 };
     add(raw, element.naturalWidth || rect.width, element.naturalHeight || rect.height, 'VIDEO', animatedLabel, { quality: 5500, adapterIds: adapterIdsFor(element), sizeFromElement: true });
+  }
+  if (window.self === window.top && !includeSelectors.length && !scanRules.excludeSelectors.length) {
+    for (const video of options.youtubeVideos || []) {
+      add(video.url, video.width, video.height, 'VIDEO', video.alt, { ...video, quality: 6200, videoMedia: true });
+    }
   }
   // Meta's page payload contains complete progressive variants with sound;
   // Performance entries can instead be isolated DASH tracks or byte ranges.
@@ -5003,7 +5035,7 @@ function createCard(image) {
   const format = document.createElement('span'); format.className = 'format-badge'; format.textContent = image.original ? `${formatLabel(image.format)} · ${t('original')}` : formatLabel(image.format);
   const info = document.createElement('span'); info.className = 'card-info'; info.textContent = image.size ? formatBytes(image.size) : image.mime ? image.mime.replace(/^image\//, '') : '';
   info.title = image.mime ? image.mime : '';
-  const name = document.createElement('span'); name.className = 'card-name'; name.textContent = fileName(image.url); name.title = image.url;
+  const name = document.createElement('span'); name.className = 'card-name'; name.textContent = image.name || fileName(image.url); name.title = image.url;
   sizeRow.append(size, format);
   meta.append(sizeRow, info, name);
   const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = t('downloadImage'); single.setAttribute('aria-label', t('downloadImage')); single.textContent = '↓';
@@ -5261,12 +5293,14 @@ Object.assign(TRANSLATIONS.zh, {
   conflictAction: '文件冲突', conflictUniquify: '自动重命名', conflictOverwrite: '覆盖已有文件', conflictPrompt: '每次询问',
   exportFailureReport: '导出错误报告', failureDetails: '失败详情（{count} 项）', moreFailures: '还有 {count} 项未展开', unknownFailure: '未知错误',
   copyFailureUrls: '复制失败 URL', failureUrlsCopied: '已复制 {count} 个失败地址', noFailureReport: '暂无失败记录', failureReportExported: '已导出 {count} 条失败记录',
+  youtubePreviewLoading: '正在准备视频预览…',
   previewFailureHint: '已尝试 {count} 个图片地址；可能是防盗链、登录限制、链接失效或跨域策略导致。'
 });
 Object.assign(TRANSLATIONS.en, {
   conflictAction: 'File conflicts', conflictUniquify: 'Rename automatically', conflictOverwrite: 'Overwrite existing', conflictPrompt: 'Ask every time',
   exportFailureReport: 'Export error report', failureDetails: 'Failure details ({count})', moreFailures: '{count} more not shown', unknownFailure: 'Unknown error',
   copyFailureUrls: 'Copy failed URLs', failureUrlsCopied: 'Copied {count} failed URL(s)', noFailureReport: 'No failure records', failureReportExported: 'Exported {count} failure record(s)',
+  youtubePreviewLoading: 'Preparing video preview…',
   previewFailureHint: 'Tried {count} image URL(s); hotlink protection, sign-in requirements, expired links, or cross-origin policy may be blocking the preview.'
 });
 
@@ -5492,7 +5526,7 @@ function applyLanguage() {
   setText(els.saveFilterPreset, t('saveFilter')); setText(els.deleteFilterPreset, t('deletePreset')); setText(els.saveSelectionPreset, t('saveSelection')); setText(els.invertSelection, t('invert'));
   setText(els.newCollection, t('newCollection')); setText(els.exportLibrary, t('exportLibrary')); setText(els.exportLibraryResultsJson, t('exportFilteredJson')); setText(els.exportLibraryResultsCsv, t('exportFilteredCsv')); setText(els.importLibrary, t('importLibrary'));
   setText(els.exportLibraryMarkdown, t('exportLibraryMarkdown')); setText(els.exportLibraryHtml, t('exportLibraryHtml')); setText(els.exportLibraryContactSheet, t('exportLibraryContactSheet'));
-  setText(els.previewTitle, state.preview ? fileName(previewCandidates(state.preview)[0]) : t('preview')); setText(els.copyImageUrl, t('copyUrl')); setText(els.openImageUrl, t('openUrl')); setText(els.zoomReset, t('reset'));
+  setText(els.previewTitle, state.preview ? state.preview.name || fileName(previewCandidates(state.preview)[0]) : t('preview')); setText(els.copyImageUrl, t('copyUrl')); setText(els.openImageUrl, t('openUrl')); setText(els.zoomReset, t('reset'));
   if (els.previewErrorText) els.previewErrorText.textContent = t('previewUnavailable');
   if (els.previewErrorDetail && !els.previewError?.hidden) els.previewErrorDetail.textContent = t('previewFailureHint', { count: state.preview ? previewCandidates(state.preview).length : 0 });
   setText(els.retryPreview, t('previewRetry')); setText(els.openPreviewPage, t('openPreviewPage'));

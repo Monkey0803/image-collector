@@ -112,7 +112,7 @@
   // Persist only media metadata; cache blobs and transient DOM/runtime state stay out.
   function downloadDescriptor(image = {}) {
     const result = {};
-    const fields = ['url', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId'];
+    const fields = ['url', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId', 'youtubeId', 'youtubeItag'];
     for (const field of fields) if (['string', 'number', 'boolean'].includes(typeof image[field])) result[field] = image[field];
     for (const field of ['candidateUrls', 'originalCandidates', 'pageUrls', 'pageTitles']) if (Array.isArray(image[field])) result[field] = [...new Set(image[field].filter((value) => typeof value === 'string' && value))];
     return result;

@@ -179,3 +179,27 @@ test('UI submission acknowledges the durable queue before a slow browser downloa
     await accepted;
   }
 });
+
+test('YouTube downloads refresh expired sources and mux resolved public AVC/AAC tracks', async () => {
+  const id='jNQXAC9IVRw';
+  const tracks=[0,1].map(index=>Buffer.concat([
+    fs.readFileSync(path.join(fixtures,'dash',`init-stream${index}.m4s`)),
+    ...[1,2,3].map(segment=>fs.readFileSync(path.join(fixtures,'dash',`chunk-stream${index}-${String(segment).padStart(5,'0')}.m4s`)))
+  ]));
+  let resolves=0;
+  const worker=mediaWorker({fetch:async(url,options)=>{
+    if(url==='https://www.youtube.com/youtubei/v1/player?prettyPrint=false') {
+      resolves++;
+      return new Response(JSON.stringify({playabilityStatus:{status:'OK'},videoDetails:{videoId:id,title:'Public test'},streamingData:{adaptiveFormats:[
+        {itag:137,url:'https://media.googlevideo.com/videoplayback?itag=137',mimeType:'video/mp4; codecs="avc1.640028"',width:320,height:180,contentLength:String(tracks[0].length)},
+        {itag:140,url:'https://media.googlevideo.com/videoplayback?itag=140',mimeType:'audio/mp4; codecs="mp4a.40.2"',bitrate:128000,contentLength:String(tracks[1].length)}
+      ]}}),{headers:{'content-type':'application/json'}});
+    }
+    const itag=new URL(url).searchParams.get('itag');
+    if(!['137','140'].includes(itag)) throw new Error('Expired URL must be replaced before fetching');
+    return new Response(tracks[itag==='137'?0:1],{headers:{'content-type':itag==='137'?'video/mp4':'audio/mp4'}});
+  }});
+  const result=await worker.run({url:'https://media.googlevideo.com/videoplayback?expired=1',youtubeId:id,youtubeItag:137,format:'mp4',videoMedia:true});
+  assert.equal(result.ok,true,JSON.stringify(result));assert.equal(resolves,1);assert.equal(worker.downloads.length,1);
+  inspect(worker.downloads[0],'youtube-public-av.mp4');
+});

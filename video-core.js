@@ -116,6 +116,9 @@
     const opts = options || {};
     const url = String(rawUrl || '');
     if (!/^https?:\/\//i.test(url)) return null;
+    // YouTube playback requests may be SABR or isolated ranges/tracks. Complete
+    // candidates are supplied only by the scoped player-data adapter.
+    if (/(^|\.)googlevideo\.com$/.test(hostnameOf(url))) return null;
     if (mediaCore.isAudioTrackUrl(url) || mediaCore.isSeparateMetaTrackUrl(url)) return null;
     // X MSE chunks (including .mp4 init fragments) are not standalone clips.
     if (/^video\.twimg\.(com|cn)$/.test(hostnameOf(url))

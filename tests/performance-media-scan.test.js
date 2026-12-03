@@ -76,7 +76,7 @@ test('tab scanning loads the shared rules in each frame before running the seria
     collectorContext(['https://example.com/second.webm'], { withoutCore: true })
   ];
   const targets = [];
-  const panel = { state: { scanLimit: 500, autoScroll: false, language: 'en', scanRules: {}, siteAdapters: [] },
+  const panel = { YouTubeCore: require('../youtube-core.js'), state: { scanLimit: 500, autoScroll: false, language: 'en', scanRules: {}, siteAdapters: [] },
     t: (key) => key, withTimeout: (work) => work(),
     chrome: { scripting: { async executeScript({ target, files, func, args }) {
       targets.push(target);

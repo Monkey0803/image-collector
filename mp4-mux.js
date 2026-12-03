@@ -124,7 +124,17 @@
     const top = boxes(bytes);
     if (!top.some((item) => item.type === 'moov') || !top.some((item) => item.type === 'mdat')) throw new Error('Incomplete MP4: missing initialization or media data');
   }
-  const api = { mergeTracks, assertCompleteFile };
+  function splitFile(bytes) {
+    const top = boxes(bytes);
+    const first = top.findIndex(item => item.type === 'moof');
+    if (first < 0 || !top.some(item => item.type === 'moov') || !top.some(item => item.type === 'mdat')) throw new Error('Expected complete fragmented MP4');
+    // Initialization ends at moov; keep styp/sidx with their media fragments
+    // so all fragment-relative offsets still describe the original bytes.
+    const moov = top.find(item => item.type === 'moov');
+    if (moov.end > top[first].start) throw new Error('Invalid MP4 initialization order');
+    return {init:bytes.slice(0,moov.end),segments:[bytes.slice(moov.end)]};
+  }
+  const api = { mergeTracks, assertCompleteFile, splitFile };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.Mp4Mux = api;
 })(globalThis);

@@ -1,4 +1,4 @@
-importScripts('download-lifecycle.js', 'media-core.js', 'library-analysis.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
+importScripts('download-lifecycle.js', 'media-core.js', 'youtube-core.js', 'library-analysis.js', 'library.js', 'dash-core.js', 'video-core.js', 'mp4-mux.js', 'video-sniffer.js');
 
 const downloadLifecycle = DownloadLifecycle.createDownloadLifecycle({
   downloads: chrome.downloads, db: ImageCollectorDB,
@@ -109,6 +109,11 @@ async function getLanguage() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === 'resolveYouTubeVideo') {
+    if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
+    resolveYouTubeMedia(message.pageUrl).then((videos) => sendResponse({ok:true,videos})).catch((error) => sendResponse({ok:false,error:readableError(error, 'YouTube video unavailable', normalizeLanguage(message.language))}));
+    return true;
+  }
   if (message.type === 'prepareImageRequest') {
     if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     prepareImageRequest(message.image || {}).then((ok) => sendResponse({ ok }));
@@ -578,6 +583,25 @@ function imageReferrerRule(image, id) {
   }
   const rawUrls = imageCandidates(image).slice(0, 16);
   const targetsInstagramCdn = rawUrls.some(isInstagramCdnUrl);
+  const youtubeSource = source?.protocol === 'https:' && /(^|\.)youtube\.com$/.test(source.hostname);
+  const youtubeTarget = (kind) => rawUrls.length && rawUrls.every(raw => {
+    try { const url = new URL(raw); return url.protocol === 'https:' && !url.username && !url.password && (kind === 'api'
+      ? url.hostname === 'www.youtube.com' && url.pathname === '/youtubei/v1/player'
+      : /(^|\.)googlevideo\.com$/.test(url.hostname) && url.pathname === '/videoplayback'); } catch { return false; }
+  });
+  const youtubeApi = youtubeSource && youtubeTarget('api');
+  const youtubeMedia = youtubeSource && youtubeTarget('media');
+  if (youtubeApi || youtubeMedia) return {
+    id, priority: 1,
+    action: {type:'modifyHeaders',requestHeaders:[
+      {header:'referer',operation:'set',value:'https://www.youtube.com/'},
+      {header:'origin',operation:'set',value:'https://www.youtube.com'}
+    ]},
+    condition: {regexFilter: youtubeApi ? '^https://www\\.youtube\\.com/youtubei/v1/player\\?' : '^https://[a-z0-9.-]+\\.googlevideo\\.com/videoplayback\\?',
+      requestDomains: [youtubeApi ? 'www.youtube.com' : 'googlevideo.com'],
+      initiatorDomains:[chrome.runtime.id],resourceTypes:['xmlhttprequest','media'],requestMethods:youtubeApi?['post']:['get','head']}
+  };
+
   // Instagram CDN 需要固定的来源页 Referer；来源页缺失时也应为该 CDN 生成规则。
   if (!source && !targetsInstagramCdn) return null;
   const urls = rawUrls.flatMap((value) => {
@@ -614,7 +638,7 @@ function prepareImageRequest(image) {
     }
     const key = rule.condition.regexFilter;
     const previous = imageReferrerRules.get(key);
-    if (previous?.action.requestHeaders[0].value === rule.action.requestHeaders[0].value) {
+    if (previous && JSON.stringify(previous.action) === JSON.stringify(rule.action) && JSON.stringify(previous.condition) === JSON.stringify(rule.condition)) {
       imageReferrerRules.delete(key);
       imageReferrerRules.set(key, previous);
       return true;
@@ -694,7 +718,49 @@ async function downloadFileWithFallback(image, saveAs, settings, job) {
   throw lastError || new Error('No image URL available');
 }
 
+async function resolveYouTubeMedia(pageUrl, job) {
+  const request = YouTubeCore.playerRequest(pageUrl);
+  await prepareImageRequest({url:request.url,frameUrl:pageUrl});
+  if (job?.cancelled) throw new DOMException('Cancelled', 'AbortError');
+  const controller = new AbortController();
+  job?.controllers.add(controller);
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(request.url, {...request.options,signal:controller.signal});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const bytes = await readResponseBytes(response, 2 * 1024 * 1024);
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    const videos = YouTubeCore.videos(payload, pageUrl);
+    if (!videos.length) throw Object.assign(new Error('No complete public YouTube MP4 available'), {code:'youtube-unavailable'});
+    return videos;
+  } finally {
+    clearTimeout(timer);
+    job?.controllers.delete(controller);
+  }
+}
+
 async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs = IMAGE_REQUEST_TIMEOUT_MS) {
+  if (image.youtubeId) {
+    const pageUrl = `https://www.youtube.com/watch?v=${image.youtubeId}`;
+    const variants = await resolveYouTubeMedia(pageUrl, job);
+    const fresh = variants.find((variant) => variant.youtubeItag === image.youtubeItag) || variants[0];
+    if (fresh.youtubeTracks) {
+      if (fresh.youtubeTracks.reduce((sum,track) => sum + track.size, 0) > Math.min(maxBytes, VIDEO_FETCH_MAX_BYTES)) throw new Error('Image exceeds ZIP size limit');
+      const tracks = [];
+      let remaining = Math.min(maxBytes, VIDEO_FETCH_MAX_BYTES);
+      for (const track of fresh.youtubeTracks) {
+        if (track.size > remaining) throw new Error('Image exceeds ZIP size limit');
+        const bytes = await VideoSniffer.requestMedia(track.url, pageUrl, job, remaining, undefined, false, VIDEO_FETCH_TIMEOUT_MS);
+        if (bytes.length !== track.size) throw new Error('Incomplete YouTube media track');
+        remaining -= bytes.length;
+        tracks.push(Mp4Mux.splitFile(bytes));
+      }
+      const data = Mp4Mux.mergeTracks(tracks);
+      if (data.length > Math.min(maxBytes, VIDEO_FETCH_MAX_BYTES)) throw new Error('Image exceeds ZIP size limit');
+      return {url:fresh.url,contentType:'video/mp4',data};
+    }
+    image = {...image, ...fresh, candidateUrls: [fresh.url], originalCandidates: [], originalUrl: '', sourceUrl: ''};
+  }
   await prepareImageRequest(image);
   let lastError = null;
   for (const url of imageCandidates(image)) {
@@ -780,7 +846,7 @@ async function readResponseBytes(response, maxBytes = Infinity) {
 async function cacheImage(image) {
   const candidateJob = { controllers: new Set() };
   try {
-    const result = await readImageWithFallback(image, candidateJob);
+    const result = await readImageWithFallback(image, candidateJob, image.youtubeId ? 120 * 1024 * 1024 : Infinity);
     const contentType = (result.contentType || '').split(';')[0] || 'application/octet-stream';
     const blob = new Blob([result.data], { type: contentType });
     const saved = await ImageCollectorDB.putCachedImage(image.url, blob, { sourceUrl: result.url, mime: contentType });
@@ -789,7 +855,7 @@ async function cacheImage(image) {
     ImageCollectorDB.analyzeImageBlob?.(image.url, blob, { mime: contentType, cacheState: saved ? 'cached' : 'uncached' }).catch(() => {});
     return { ok: saved, url: image.url, sourceUrl: result.url, size: blob.size, mime: contentType };
   } catch (error) {
-    return { ok: false, url: image.url || '', error: error?.message || 'cache failed' };
+    return { ok: false, url: image.url || '', error: image.youtubeId && /size limit/.test(error?.message || '') ? (await getLanguage()) === 'en' ? 'Video preview exceeds the 120 MiB cache budget; download it as a file instead.' : '视频预览超过 120 MiB 缓存预算，请使用文件下载。' : error?.message || 'cache failed' };
   }
 }
 
@@ -1264,6 +1330,7 @@ function failureCode(error) {
 }
 
 function readableError(error, fallback, language = 'zh') {
+  if (error?.code === 'youtube-unavailable') return language === 'en' ? 'No complete public YouTube video is available. Rescan later; live or protected videos are unsupported.' : '暂未取得完整 YouTube 公开视频，请稍后重新扫描；直播及受保护视频暂不支持。';
   if (error?.code === 'stream-track-only') return workerText(language, 'videoTrackOnly');
   if (error?.name === 'AbortError' || error?.code === 'USER_CANCELED') return workerText(language, 'cancelTask');
   if (error?.name === 'TimeoutError') return workerText(language, 'requestTimeout');

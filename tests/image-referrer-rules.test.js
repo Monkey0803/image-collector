@@ -282,3 +282,16 @@ test('a rejected rule update does not break later calls', async () => {
   assert.equal(await context.api.prepareImageRequest(image()), false, 'the failure must surface as false');
   assert.ok(original, 'sanity: the working sandbox still exposes the API');
 });
+
+test('YouTube player POST and long signed media URLs receive only extension-scoped website origin rules',async()=>{
+ const box=createSandbox();
+ const source='https://www.youtube.com/watch?v=jNQXAC9IVRw';
+ await box.api.prepareImageRequest({url:'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',frameUrl:source});
+ const api=box.sessionRules[0];
+ assert.ok(api.condition.requestMethods.includes('post'));
+ assert.deepEqual(api.action.requestHeaders.find(h=>h.header==='origin'),{header:'origin',operation:'set',value:'https://www.youtube.com'});
+ await box.api.prepareImageRequest({url:'https://rr1.googlevideo.com/videoplayback?sig='+ 'x'.repeat(2500),frameUrl:source});
+ const media=box.sessionRules.find(rule=>rule.condition.requestDomains?.includes('googlevideo.com'));
+ assert.ok(media);assert.deepEqual(media.condition.initiatorDomains,[EXT_ID]);
+ assert.ok(!media.condition.requestMethods.includes('post'));
+});

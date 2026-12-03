@@ -207,12 +207,12 @@ async function decryptAes128(bytes, keyBytes, ivHex, sequence) {
 }
 
 // Keep the abort controller alive through response-body reads, not just headers.
-async function requestMedia(url, pageUrl, job, maxBytes, range, text = false) {
+async function requestMedia(url, pageUrl, job, maxBytes, range, text = false, timeoutMs = 20000) {
   if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
   await prepareImageRequest({ url, frameUrl: pageUrl });
   const controller = new AbortController();
   job.controllers.add(controller);
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers = range ? { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {};
     const response = await fetch(url, { credentials: 'omit', redirect: 'follow', signal: controller.signal, headers });
@@ -377,7 +377,7 @@ if (typeof globalThis !== 'undefined') {
     loadVideoSniffState, observeVideoRequest, rememberVideoTabUrl,
     getSniffedVideos, clearSniffedVideos, setVideoSniffing,
     isEnabled: () => videoSniffingEnabled,
-    downloadStreamJob,
+    downloadStreamJob, requestMedia,
     MAX_STREAM_BYTES
   };
 }

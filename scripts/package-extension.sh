@@ -21,6 +21,7 @@ required_files=(
   library-analysis.js
   download-lifecycle.js
   media-core.js
+  youtube-core.js
   dash-core.js
   mp4-mux.js
   video-core.js

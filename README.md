@@ -82,6 +82,7 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 - 支持在 Chrome 快捷键页面自定义打开/关闭扩展侧边栏、扫描当前页和扫描选中标签页的快捷键
 - 图片右键菜单支持保存到已有本地集合
 - 支持深色模式、紧凑模式、键盘焦点操作，以及跟随当前网页浏览器默认字号和缩放比例
+- YouTube 普通公开视频与 Shorts：按当前视频解析可用 MP4，复用视频筛选、预览、文件/ZIP 下载及任务重试；AVC/AAC 独立轨道合并为含声音的完整文件，下载时重新解析地址。
 - 视频嗅探：被动监听当前标签页的视频请求，覆盖微博、Instagram、X/Twitter 和 Facebook，不拦截或修改网络流量
 - 识别 m3u8/HLS 与 MPD/DASH 流媒体清单以及直链视频，支持选择最高清晰度并下载合并分片
 - 视频右键菜单可直接下载当前视频，流媒体与直链分别走分片合并和普通下载链路
@@ -93,6 +94,8 @@ Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。�
 - 视频下载会带上来源页 Referer 获取真实媒体再保存，避免防盗链站点把视频错存成 `.html` 错误页；普通图片仍走直接下载
 
 流媒体支持范围：点播 HLS（TS 或 fMP4）与单时段静态 DASH 的 SegmentTemplate/SegmentTimeline/SegmentList。独立音视频轨通过 fMP4 无损合并；AES-128 支持密钥轮换及字节范围请求。任意分片缺失会使任务失败，不会保存截断文件。直播、DRM、动态或多时段 DASH、SegmentBase，以及初始化信息发生变化的流暂不支持。
+
+YouTube 范围：匿名获取公开视频元数据，不读取或转发账号 Cookie；优先可用 AVC（最高 1080p）和默认 AAC 音轨。预览复用 120 MiB 总缓存预算，单文件下载上限 512 MiB，ZIP 沿用 256 MiB 总预算。直播、私有/付费或 DRM 内容、仅 SABR/加密签名且没有可用 AVC/AAC 源的内容不支持。具体真站样本见 [YouTube 验收记录](docs/qa/2026-12-03-youtube.md)。
 
 ### 图库工作台（当前开发版本）
 
@@ -426,6 +429,7 @@ download_image/
 ├── library-analysis.js # 按快照缓存的重复及相似分组
 ├── library.js          # IndexedDB 素材库、收藏、标签和历史记录数据层
 ├── download-lifecycle.js # 浏览器下载状态跟踪与恢复
+├── youtube-core.js     # YouTube 公共播放元数据校验与音视频配对
 ├── media-core.js       # 扫描、预览与下载共用的媒体地址、格式和类型规则
 ├── dash-core.js        # 静态 DASH 清单、时间线和轨道解析
 ├── mp4-mux.js          # fMP4 音视频轨道无损复用与轨道 ID 重映射
@@ -608,6 +612,7 @@ Image Collector is an open-source Chrome extension built with Chrome Manifest V3
 - Configure shortcuts for toggling the side panel and for scanning current or selected tabs
 - Save a webpage image to an existing local collection from the context menu
 - Support dark mode, compact mode, keyboard focus, and following the active page's default font size and zoom
+- YouTube public watch videos and Shorts: resolve the current video into MP4 candidates and reuse filtering, previews, file/ZIP downloads and task retries; AVC/AAC tracks are muxed into complete files with sound, with sources refreshed for each read.
 - Sniff videos with passive request observation across Weibo, Instagram, X/Twitter, and Facebook without blocking or modifying traffic
 - Detect m3u8/HLS and MPD/DASH manifests plus direct video files, picking the highest-quality variant and merging segments
 - Download the current video from the context menu, routing streams through segment merging and direct files through normal downloads
@@ -619,6 +624,8 @@ Image Collector is an open-source Chrome extension built with Chrome Manifest V3
 - Video downloads carry the source page Referer and save the real media, preventing hotlink-protected sites from saving an `.html` error page; ordinary images keep the direct download path
 
 Streaming scope: HLS VOD (TS or fMP4) and single-period static DASH using SegmentTemplate, SegmentTimeline, or SegmentList. Separate audio/video tracks are losslessly muxed as fMP4; AES-128 key rotation and byte ranges are supported. Missing segments fail the task instead of saving a truncated file. Live, DRM, dynamic or multi-period DASH, SegmentBase, and changing initialization segments are unsupported.
+
+YouTube scope: anonymous public metadata only, with no account cookies forwarded. Prefer available AVC up to 1080p and default AAC audio. Previews share the 120 MiB cache budget; file downloads are limited to 512 MiB and ZIP retains its 256 MiB budget. Live, private/paid/DRM content, and SABR/cipher-only sources without usable AVC/AAC tracks are unsupported. See [real-site acceptance](docs/qa/2026-12-03-youtube.md).
 
 ### Gallery workbench (current development version)
 
@@ -957,6 +964,7 @@ download_image/
 ├── library-analysis.js # Snapshot-cached duplicate and similarity groups
 ├── library.js          # IndexedDB data layer for metadata, favorites, tags, and history
 ├── download-lifecycle.js # Browser download lifecycle and recovery
+├── youtube-core.js     # Public YouTube player metadata validation and track pairing
 ├── media-core.js       # Shared media candidate, format, and type rules for scanning, preview, and downloads
 ├── dash-core.js        # Static DASH manifest, timeline, and track parsing
 ├── mp4-mux.js          # Lossless fMP4 track muxing and track ID remapping
