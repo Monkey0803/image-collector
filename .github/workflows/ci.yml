@@ -68,14 +68,15 @@ jobs:
   browser-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      PLAYWRIGHT_MODULE: ${{ runner.temp }}/collector-browser-tools/node_modules/playwright
-      COLLECTOR_QA_OUTPUT: ${{ runner.temp }}/collector-browser-artifacts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Configure isolated browser paths
+        run: |
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/collector-browser-tools/node_modules/playwright" >> "$GITHUB_ENV"
+          echo "COLLECTOR_QA_OUTPUT=$RUNNER_TEMP/collector-browser-artifacts" >> "$GITHUB_ENV"
       - name: Install isolated browser test runtime
         run: |
           npm install --prefix "$RUNNER_TEMP/collector-browser-tools" --no-save --ignore-scripts playwright@1.65.2
