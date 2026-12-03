@@ -71,9 +71,15 @@ const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
     console.log('PASS: real scanner populated 18 cards');
 
     // Test counts, selection outside filters, and actual worker download calls.
-    await page.evaluate(() => { window.qaFirstCard = document.querySelector('#imageGrid > article'); });
+    // Measure the synchronous selection handler in one browser task. Background
+    // metadata refreshes may legitimately replace a card between protocol calls.
+    const selectionRetainsCard = await page.locator('#imageGrid .card-check').first().evaluate((checkbox) => {
+      const card = checkbox.closest('article');
+      checkbox.click();
+      return card === document.querySelector('#imageGrid > article');
+    });
+    assert.equal(selectionRetainsCard, true, 'selection keeps existing resource nodes');
     await page.locator('#imageGrid .card-check').first().check();
-    assert.equal(await page.evaluate(() => qaFirstCard === document.querySelector('#imageGrid > article')), true, 'selection keeps existing resource nodes');
     assert.equal(await page.locator('#selectAll').evaluate((node) => node.indeterminate), true);
     const selectedUrl = await page.evaluate(() => selectedImages()[0].url);
     await page.locator('#searchInput').fill('no-match-at-all');
