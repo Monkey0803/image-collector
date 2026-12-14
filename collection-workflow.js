@@ -74,7 +74,28 @@
     const format = manifest ? manifest[1].toLowerCase() : media.formatFromUrl(url);
     return { url, candidateUrls: [url], format, videoMedia: media.isVideoRecord({ url, format }), videoSniffed: Boolean(manifest), sniffKind: manifest ? 'manifest' : 'direct' };
   }
-  const api = { mediaLink, identities, downloadIdentities, downloadIndex, partitionDownloads, matchFresh, parseLinks, outputKey };
+  function createBatch(input, id, now = Date.now()) {
+    const { items, duplicates, invalid } = parseLinks(input);
+    const rows = items.map((item) => ({ ...item, state: 'pending', images: [] }));
+    return { id, createdAt: now, updatedAt: now, rows, total: rows.length, duplicates, invalid, processed: 0, failed: 0, found: 0 };
+  }
+  function batchQueue(rows, mode, index) {
+    return rows.filter((row, i) => mode === 'one' ? i === index && row.state === 'failed'
+      : mode === 'failed' ? row.state === 'failed' : row.state === 'pending');
+  }
+  function batchStats(rows) {
+    const failed = rows.filter((row) => row.state === 'failed').length;
+    const processed = failed + rows.filter((row) => row.state === 'success').length;
+    return { failed, processed, found: rows.reduce((count, row) => count + row.images.length, 0) };
+  }
+  function batchAssets(rows) {
+    const assets = new Map();
+    for (const row of rows) if (row.state === 'success') {
+      for (const image of row.images) if (!assets.has(image.url)) assets.set(image.url, image);
+    }
+    return [...assets.values()];
+  }
+  const api = { createBatch, batchQueue, batchStats, batchAssets, mediaLink, identities, downloadIdentities, downloadIndex, partitionDownloads, matchFresh, parseLinks, outputKey };
   global.CollectionWorkflow = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof self === 'undefined' ? globalThis : self);

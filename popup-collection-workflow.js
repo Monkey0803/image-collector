@@ -3,8 +3,8 @@
   'use strict';
   const translations = {
     zh: {
-      refreshFailures: '刷新失败项来源',
-      linkImport: '批量链接采集', links: '每行一个页面或媒体链接（最多 500 个）', collect: '开始采集', retry: '重试失败项', stop: '停止',
+      refreshFailures: '刷新失败项来源', resume: '继续采集', retryOne: '重试此项', more: '加载更多', clearFilter: '显示全部', all: '全部', ok: '成功', errors: '失败', queued: '未执行', copyFailures: '复制失败链接', downloadBatch: '下载全部成功素材', records: '采集记录', noRecords: '粘贴链接采集后可在这里继续。', openBatch: '查看批次', removeBatch: '删除记录', removeConfirm: '删除此批采集进度和结果记录？已入库素材会保留。', busy: '其他窗口正在处理该批次。', pausing: '当前链接处理完成后暂停。', progress: '已处理 {processed}/{total}，成功 {success}，失败 {failed}，发现 {found} 项素材，重复 {duplicates}，无效链接 {invalid}。',
+      linkImport: '批量链接采集', links: '每行一个页面或媒体链接（最多 500 个）', collect: '开始采集', retry: '重试失败项', stop: '暂停',
       refreshSelected: '刷新选中素材来源', refreshSource: '刷新来源地址', skipDownloaded: '跳过此前已下载的素材', imageFormat: '静态图片格式', original: '原文件', maxEdge: '图片最长边', unlimited: '不限', videoQuality: '视频清晰度上限', highest: '最高可用',
       outputHint: '取消勾选可强制重新下载。格式与尺寸只处理静态图，动图及视频保留原文件。视频无匹配清晰度时明确失败。',
       saved: '此前已下载', refreshing: '正在重新采集来源…', refreshed: '已刷新来源地址，可再次下载。', noMatch: '无法唯一匹配原素材，原记录已保留。可打开来源重新选择。', noSource: '没有可用的 HTTP(S) 来源页面。',
@@ -13,8 +13,8 @@
       files: '下载文件', zip: '下载 ZIP', library: '查看素材库', working: '处理中…', preferenceFailed: '下载偏好保存失败，请重试。', openSource: '打开来源', inspectQuality: '读取可用清晰度', chooseQuality: '下载清晰度', unknownSize: '大小未知', estimated: '约', qualitySelected: '已选择 {height}p，下载时重新解析来源。', noQuality: '没有可选择的清晰度，保留原文件下载。'
     },
     en: {
-      refreshFailures: 'Refresh failed sources',
-      linkImport: 'Collect pasted links', links: 'One page or media URL per line (up to 500)', collect: 'Start collecting', retry: 'Retry failed links', stop: 'Stop',
+      refreshFailures: 'Refresh failed sources', resume: 'Continue', retryOne: 'Retry this link', more: 'Load more', clearFilter: 'Show all', all: 'All', ok: 'Succeeded', errors: 'Failed', queued: 'Pending', copyFailures: 'Copy failed URLs', downloadBatch: 'Download successful results', records: 'Collection history', noRecords: 'Collect links to resume a batch here.', openBatch: 'View batch', removeBatch: 'Delete record', removeConfirm: 'Delete this batch and its progress? Library assets will be kept.', busy: 'Another window is processing this batch.', pausing: 'Pausing after this link.', progress: 'Processed {processed}/{total}. Succeeded {success}, failed {failed}, assets {found}, duplicates {duplicates}, invalid URLs {invalid}.',
+      linkImport: 'Collect pasted links', links: 'One page or media URL per line (up to 500)', collect: 'Start collecting', retry: 'Retry failed links', stop: 'Pause',
       refreshSelected: 'Refresh selected sources', refreshSource: 'Refresh source URL', skipDownloaded: 'Skip previously saved assets', imageFormat: 'Static image format', original: 'Original file', maxEdge: 'Image longest edge', unlimited: 'Unlimited', videoQuality: 'Video resolution limit', highest: 'Highest available',
       outputHint: 'Uncheck to force another download. Conversion and resizing apply to static images; animations and videos keep their original file. Unavailable video quality fails explicitly.',
       saved: 'Previously downloaded', refreshing: 'Collecting the source again…', refreshed: 'Source URL refreshed. Ready to download again.', noMatch: 'Could not uniquely match the original asset. The record was preserved. Open its source to select again.', noSource: 'No usable HTTP(S) source page.',
@@ -24,7 +24,7 @@
     }
   };
   const text = (key, values = {}) => (translations[state.language]?.[key] || translations.zh[key]).replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
-  let history = []; let savedKeys = new Set(); let collecting = false; let stopped = false; let batch = []; let invalid = []; let duplicates = 0;
+  let history = []; let savedKeys = new Set(); let collecting = false; let stopped = false;
   const controls = { skipDownloaded: document.querySelector('#skipDownloaded'), imageFormat: document.querySelector('#imageOutputFormat'), imageMaxEdge: document.querySelector('#imageMaxEdge'), videoMaxHeight: document.querySelector('#videoMaxHeight') };
   state.outputPreferences = { skipDownloaded: false, imageFormat: 'original', imageMaxEdge: 0, videoMaxHeight: 0 };
   function updatePreferences() {
@@ -50,7 +50,9 @@
     document.querySelectorAll('[data-flow-label]').forEach((node) => { node.textContent = text(node.dataset.flowLabel); });
     document.querySelector('#linkImportInput').setAttribute('aria-label', text('links'));
     for (const [key, control] of Object.entries(controls)) control.setAttribute('aria-label', text({ imageMaxEdge: 'maxEdge', videoMaxHeight: 'videoQuality' }[key] || key));
+    filter.setAttribute('aria-label', text('linkImport'));
     refreshBadges(); renderBatch();
+    if (document.querySelector('#batchRecords').open) void showRecords().catch(() => showToast(text('failed')));
   }
   chrome.storage.local.get({ outputPreferences: null }).then(({ outputPreferences }) => {
     if (outputPreferences) state.outputPreferences = { ...state.outputPreferences, ...MediaCore.downloadOptions(outputPreferences) };
@@ -65,7 +67,7 @@
   });
   chrome.runtime.onMessage.addListener((message) => { if (message.type === 'downloadTaskChanged') void refreshHistory().catch(() => {}); });
 
-  async function collectSource(rawUrl) {
+  async function collectSource(rawUrl, batchTab = false) {
     const parsed = CollectionWorkflow.parseLinks(rawUrl);
     if (parsed.items.length !== 1 || parsed.invalid.length) throw new Error(text('noSource'));
     const url = parsed.items[0].url;
@@ -73,6 +75,7 @@
     let tab = open.find((item) => item.url === url); let owned = false;
     try {
       if (!tab) { tab = await chrome.tabs.create({ url, active: false }); owned = true; }
+      if (batchTab && owned) activeTab = tab.id;
       const ready = await waitForTabComplete(tab.id);
       if (!ready || !/^https?:/.test(ready.url || '')) throw new Error(text('failed'));
       const result = await scanOneTab(ready, state.scanId, false, 0);
@@ -85,7 +88,7 @@
         if (!images.has(video.url)) images.set(video.url, { ...MediaCore.downloadDescriptor(video), pageUrl: ready.url, frameUrl: ready.url, pageTitle: ready.title || '', source: 'VIDEO', videoMedia: true, videoSniffed: true, sniffKind: video.kind, sniffPlatform: video.platform, format: video.kind === 'manifest' ? (/\.mpd(?:$|[?#])/i.test(video.url) ? 'mpd' : 'm3u8') : MediaCore.formatFromUrl(video.url) || 'video' });
       }
       return { images: [...images.values()], partial: result.partial };
-    } finally { if (owned && tab?.id) await chrome.tabs.remove(tab.id).catch(() => {}); }
+    } finally { if (batchTab) activeTab = null; if (owned && tab?.id) await chrome.tabs.remove(tab.id).catch(() => {}); }
   }
   async function refreshSource(image, record) {
     const source = image?.pageUrl || image?.frameUrl;
@@ -200,63 +203,165 @@
     } finally { button.disabled = false; }
   });
 
-  function renderBatch() {
-    const list = document.querySelector('#linkImportResults'); list.replaceChildren();
-    for (const row of [...invalid.map((url) => ({ url, state: 'invalid' })), ...batch]) {
-      const item = document.createElement('div'); item.className = 'history-item';
-      const copy = document.createElement('div'); copy.className = 'history-item-copy';
-      const url = document.createElement('span'); url.textContent = row.url;
-      const status = document.createElement('span'); status.textContent = row.error || (row.state === 'success' ? text('success', { count: row.images.length }) : row.state === 'invalid' ? text('invalid') : row.state === 'running' ? text('working') : text('pending'));
-      copy.append(url, status); item.append(copy);
+  const panel = document.querySelector('#linkImportPanel');
+  const status = document.querySelector('#linkImportStatus');
+  const results = document.querySelector('#linkImportResults');
+  const filter = document.querySelector('#batchFilter');
+  const batchList = document.querySelector('#batchList');
+  let current = null;
+  let activeTab = null;
+  let visibleLimit = 50;
+  window.addEventListener('pagehide', () => {
+    stopped = true;
+    if (activeTab) void chrome.tabs.remove(activeTab).catch(() => {});
+  });
+  function action(container, key, handler, danger = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = danger ? 'subtle-button danger' : 'subtle-button';
+    button.textContent = text(key);
+    button.addEventListener('click', () => { void Promise.resolve().then(handler).catch(() => showToast(text('failed'))); });
+    container.append(button);
+    return button;
+  }
+  function summary(batch) {
+    return text('progress', { ...batch, success: batch.processed - batch.failed, invalid: batch.invalid.length });
+  }
+  function itemWithActions(list, title, detail) {
+    const item = document.createElement('div'); item.className = 'history-item';
+    const copy = document.createElement('div'); copy.className = 'history-item-copy';
+    for (const value of [title, detail]) {
+      const line = document.createElement('span'); line.textContent = value; copy.append(line);
+    }
+    const actions = document.createElement('div'); actions.className = 'history-item-actions';
+    item.append(copy, actions); list.append(item);
+    return actions;
+  }
+  function renderRows() {
+    results.replaceChildren();
+    if (!current) return;
+    const rows = [...current.invalid.map((url) => ({ url, state: 'invalid' })), ...current.rows]
+      .filter((row) => filter.value === 'all' || row.state === filter.value);
+    for (const row of rows.slice(0, visibleLimit)) {
+      const detail = row.error || text(({ success: 'success', invalid: 'invalid', running: 'working', pending: 'pending' })[row.state] || 'failed', { count: row.images?.length });
+      const actions = itemWithActions(results, row.url, detail);
       if (row.images?.length) {
-        const actions = document.createElement('div'); actions.className = 'history-item-actions';
-        for (const zip of [false, true]) {
-          const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle-button'; button.textContent = text(zip ? 'zip' : 'files'); button.addEventListener('click', () => downloadImages(row.images, zip)); actions.append(button);
-        }
-        item.append(actions);
+        for (const zip of [false, true]) action(actions, zip ? 'zip' : 'files', () => downloadImages(row.images, zip));
       }
-      list.append(item);
+      if (row.state === 'failed') action(actions, 'retryOne', () => start('one', current.rows.indexOf(row))).disabled = collecting;
     }
+    if (rows.length > visibleLimit) action(results, 'more', () => {
+      const previous = visibleLimit; visibleLimit += 50; renderRows();
+      const next = results.children[previous]; next.tabIndex = -1; next.focus();
+    });
+    if (!rows.length) action(results, 'clearFilter', resetFilter);
+  }
+  function resetFilter() { filter.value = 'all'; visibleLimit = 50; renderRows(); }
+  function renderBatch() {
     document.querySelector('#collectLinks').disabled = collecting;
-    document.querySelector('#retryLinks').disabled = collecting || !batch.some((row) => ['failed', 'pending'].includes(row.state));
-    document.querySelector('#cancelLinks').disabled = !collecting;
+    document.querySelector('#retryLinks').disabled = collecting || !current?.failed;
+    document.querySelector('#resumeLinks').disabled = collecting || !current || current.processed === current.total;
+    document.querySelector('#cancelLinks').disabled = !collecting || stopped;
+    document.querySelector('#batchTools').hidden = !current;
+    document.querySelector('#copyFailures').disabled = !current?.failed;
+    document.querySelector('#batchDownload').disabled = collecting || !current || current.processed === current.failed;
+    status.textContent = current ? (stopped && !collecting ? text('stopped') + ' ' : '') + summary(current) : '';
+    renderRows();
   }
-  async function collectBatch(retry = false) {
+  async function showBatch(id, navigate = false) {
     if (collecting) return;
-    const status = document.querySelector('#linkImportStatus');
-    if (!retry) {
-      let parsed;
-      try { parsed = CollectionWorkflow.parseLinks(document.querySelector('#linkImportInput').value); }
-      catch { status.textContent = text('empty'); return; }
-      batch = parsed.items.map((row) => ({ ...row, state: 'pending', images: [] })); invalid = parsed.invalid; duplicates = parsed.duplicates;
+    const saved = await ImageCollectorDB.getBatch(id);
+    if (collecting || !saved) return;
+    current = saved; stopped = false; filter.value = 'all'; visibleLimit = 50;
+    renderBatch();
+    if (navigate) {
+      switchView('page'); panel.open = true; panel.querySelector('summary').focus();
     }
-    if (!batch.length) { status.textContent = text('empty'); renderBatch(); return; }
-    collecting = true; stopped = false; renderBatch();
-    try {
-      const rows = batch.filter((row) => row.state !== 'success');
-      for (const [index, row] of rows.entries()) {
-        if (stopped) break;
-        row.state = 'running'; row.error = ''; renderBatch(); status.textContent = text('collecting', { current: index + 1, total: rows.length });
-        try {
-          if (row.kind === 'media') {
-            row.images = [CollectionWorkflow.mediaLink(row.url)];
-          } else {
-            const result = await collectSource(row.url); row.images = result.images;
-            if (result.partial) row.error = text('partial', { count: row.images.length });
-          }
-          if (!row.images.length) throw new Error(text('noMatch'));
-          await ImageCollectorDB.upsertImages(row.images);
-          row.state = row.error ? 'failed' : 'success';
-        } catch (error) { row.state = 'failed'; row.error = error.message || text('failed'); }
-        renderBatch();
-      }
-      await refreshLibraryData();
-      status.textContent = (stopped ? text('stopped') + ' ' : '') + text('batchDone', { success: batch.filter((row) => row.state === 'success').length, failed: batch.filter((row) => row.state === 'failed').length, invalid: invalid.length, duplicates });
-    } finally { collecting = false; renderBatch(); }
   }
-  document.querySelector('#collectLinks').addEventListener('click', () => { void collectBatch().catch(() => { document.querySelector('#linkImportStatus').textContent = text('failed'); }); });
-  document.querySelector('#retryLinks').addEventListener('click', () => { void collectBatch(true).catch(() => { document.querySelector('#linkImportStatus').textContent = text('failed'); }); });
-  document.querySelector('#cancelLinks').addEventListener('click', () => { stopped = true; document.querySelector('#linkImportStatus').textContent = text('stopped'); });
+  async function showRecords() {
+    const headers = await ImageCollectorDB.listBatches();
+    batchList.replaceChildren();
+    for (const header of headers) {
+      const actions = itemWithActions(batchList, formatDateTime(header.createdAt), summary(header));
+      action(actions, 'openBatch', () => showBatch(header.id, true)).disabled = collecting;
+      action(actions, 'removeBatch', () => confirmUIAction(text('removeConfirm'), async () => {
+        await withBatchLock(header.id, async () => {
+          await ImageCollectorDB.deleteBatch(header.id);
+          if (current?.id === header.id) { current = null; renderBatch(); }
+        });
+        await showRecords();
+      }), true).disabled = collecting;
+    }
+    if (!headers.length) batchList.textContent = text('noRecords');
+  }
+  async function withBatchLock(id, work) {
+    return navigator.locks.request('collector-batch-' + id, { ifAvailable: true }, async (lock) => {
+      if (!lock) throw new Error(text('busy'));
+      await work();
+    });
+  }
+  async function collectRow(row) {
+    let images;
+    try {
+      const result = row.kind === 'media' ? { images: [CollectionWorkflow.mediaLink(row.url)] } : await collectSource(row.url, true);
+      images = result.images;
+      if (!images.length) throw new Error(text('noMatch'));
+      row.images = result.partial ? [...new Map([...row.images, ...images].map((image) => [image.url, image])).values()] : images;
+      row.error = result.partial ? text('partial', { count: images.length }) : '';
+      row.state = row.error ? 'failed' : 'success';
+    } catch (error) { row.state = 'failed'; row.error = error.message || text('failed'); }
+  }
+  async function start(mode, index) {
+    if (collecting) return;
+    let batch = current;
+    if (mode === 'new') {
+      try { batch = CollectionWorkflow.createBatch(document.querySelector('#linkImportInput').value, crypto.randomUUID()); }
+      catch { status.textContent = text('empty'); return; }
+      if (!batch.total) { status.textContent = text('empty'); return; }
+    }
+    if (!batch) return;
+    collecting = true; stopped = false; renderBatch();
+    let error;
+    try {
+      await withBatchLock(batch.id, async () => {
+        if (mode === 'new') await ImageCollectorDB.createBatch(batch);
+        current = await ImageCollectorDB.getBatch(batch.id);
+        if (!current) throw new Error(text('failed'));
+        resetFilter();
+        let lastDraw = 0;
+        for (const row of CollectionWorkflow.batchQueue(current.rows, mode, index)) {
+          if (stopped) break;
+          const position = current.rows.indexOf(row);
+          row.state = 'running'; row.error = '';
+          if (performance.now() - lastDraw > 200 || !lastDraw) { renderBatch(); lastDraw = performance.now(); }
+          status.textContent = text('collecting', { current: position + 1, total: current.total }) + ' ' + summary(current);
+          await collectRow(row);
+          Object.assign(current, CollectionWorkflow.batchStats(current.rows), { updatedAt: Date.now() });
+          try { await ImageCollectorDB.saveBatchResult(current, position); }
+          catch (failure) { current = await ImageCollectorDB.getBatch(batch.id); throw failure; }
+        }
+      });
+      await refreshLibraryData();
+    } catch (failure) { error = failure.message === text('busy') ? failure.message : text('failed'); }
+    finally {
+      collecting = false; renderBatch();
+      if (error) status.textContent = error;
+      if (document.querySelector('#batchRecords').open) void showRecords().catch(() => showToast(text('failed')));
+    }
+  }
+  for (const [id, mode] of [['collectLinks', 'new'], ['retryLinks', 'failed'], ['resumeLinks', 'pending']]) {
+    document.getElementById(id).addEventListener('click', () => start(mode));
+  }
+  document.querySelector('#cancelLinks').addEventListener('click', () => { stopped = true; renderBatch(); status.textContent = text('pausing'); });
+  filter.addEventListener('change', () => { visibleLimit = 50; renderRows(); });
+  document.querySelector('#copyFailures').addEventListener('click', () => copyText(current.rows.filter((row) => row.state === 'failed').map((row) => row.url).join('\n')));
+  document.querySelector('#batchDownload').addEventListener('click', () => downloadImages(CollectionWorkflow.batchAssets(current.rows), false));
+  document.querySelector('#batchRecords').addEventListener('toggle', (event) => {
+    if (event.target.open) void showRecords().catch(() => { batchList.textContent = text('failed'); });
+  });
+  ImageCollectorDB.listBatches().then((headers) => {
+    if (!current && headers.length) return showBatch(headers[0].id);
+  }).catch(() => { status.textContent = text('failed'); });
   const library = document.createElement('button'); library.type = 'button'; library.className = 'subtle-button'; library.dataset.flowLabel = 'library';
   library.addEventListener('click', () => { state.libraryScope = 'all'; if (els.libraryScope) els.libraryScope.value = 'all'; switchView('library'); });
   document.querySelector('#linkImportResults').after(library);

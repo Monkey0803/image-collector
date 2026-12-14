@@ -1,4 +1,4 @@
-# Image Collector 3.7.0 验收清单
+# Image Collector 3.8.0 验收清单
 
 ## P1–P2 采集与数据安全（2026-12-03）
 

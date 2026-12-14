@@ -73,6 +73,9 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   await page.locator('#retryLinks').click();
   await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /失败 0|failed 0/.test(document.querySelector('#linkImportStatus').textContent));
   assert.equal(await page.locator('#retryLinks').isDisabled(), true);
+  await page.locator('#batchFilter').selectOption('success');
+  assert.equal(await page.locator('#linkImportResults .history-item').count(), 3);
+  await page.locator('#batchFilter').selectOption('all');
   evidence.batchLinks = { partialFailureAndRetry: true, duplicateCount: 1, invalidCount: 1 };
   await page.locator('#linkImportInput').fill(`${fixtureBase}/qa-slow-page\n${image.url}?after-stop=1`);
   await page.locator('#collectLinks').click();
@@ -82,7 +85,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   await page.locator('#cancelLinks').click(); controls.finishSlow('p2-links');
   await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /已停止|Stopped/.test(document.querySelector('#linkImportStatus').textContent));
   assert.equal(await page.locator('#linkImportResults .history-item').nth(1).locator('button').count(), 0);
-  await page.locator('#retryLinks').click();
+  await page.locator('#resumeLinks').click();
   await page.waitForFunction(() => !document.querySelector('#collectLinks').disabled && /成功 2|Succeeded 2/.test(document.querySelector('#linkImportStatus').textContent));
   evidence.batchLinks.stoppedAndResumed = true;
   const sourceResult = await page.evaluate(async (base) => {
@@ -174,6 +177,39 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
     }
     layouts++;
   }
+  // A second extension document simulates closing and reopening the side panel.
+  const openPanel = async () => {
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await other.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
+    await other.evaluate(() => { document.querySelector('#linkImportPanel').open = true; });
+    return other;
+  };
+  const first = await openPanel();
+  const links = Array.from({ length: 500 }, (_, i) => fixtureBase + '/image-resume-' + i + '.png');
+  links[1] = fixtureBase + '/qa-refresh-page';
+  await first.evaluate(() => {
+    const save = ImageCollectorDB.saveBatchResult;
+    ImageCollectorDB.saveBatchResult = async (...args) => { await save(...args); await new Promise(() => {}); };
+  });
+  await first.locator('#linkImportInput').fill(links.join('\n'));
+  await first.locator('#collectLinks').click();
+  await first.waitForFunction(async () => (await ImageCollectorDB.listBatches())[0]?.processed === 1);
+  await first.close();
+  const reopened = await openPanel();
+  await reopened.waitForFunction(() => document.querySelector('#resumeLinks').disabled === false);
+  const before = await reopened.evaluate(async () => (await ImageCollectorDB.listBatches())[0]);
+  assert.equal(before.total, 500);
+  assert.equal(before.processed, 1);
+  await reopened.locator('#resumeLinks').click();
+  await reopened.waitForFunction(() => !document.querySelector('#collectLinks').disabled && document.querySelector('#linkImportStatus').textContent.includes('500/500'), null, { timeout: 90000 });
+  await reopened.evaluate(() => { switchView('tasks'); document.querySelector('#batchRecords').open = true; });
+  await reopened.locator('#batchList .danger').first().click();
+  await reopened.locator('#batchActionConfirm').click();
+  await reopened.waitForFunction(async (id) => !(await ImageCollectorDB.getBatch(id)), before.id);
+  assert.ok(await reopened.evaluate((url) => ImageCollectorDB.getImage(url), links[0]));
+  await reopened.close();
+  evidence.resumedLinks = 500;
   evidence.newControlLayouts = layouts;
   evidence.uiPreferences = true;
   await page.evaluate(async () => {

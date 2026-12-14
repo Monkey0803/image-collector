@@ -19,7 +19,7 @@ test('manifest grants passive webRequest observation and ships video modules', (
   assert.ok(manifest.permissions.includes('webRequest'), 'webRequest permission is required for L2 sniffing');
   assert.ok(manifest.permissions.includes('declarativeNetRequestWithHostAccess'), 'referer rules must remain available');
   assert.ok(manifest.host_permissions.includes('<all_urls>'));
-  assert.equal(manifest.version, '3.7.0');
+  assert.equal(manifest.version, '3.8.0');
 });
 
 test('service worker loads and wires the video pipeline', () => {

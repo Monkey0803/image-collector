@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
-const { IDBFactory, IDBObjectStore } = require(process.env.FAKE_INDEXEDDB_MODULE || 'fake-indexeddb');
+const { IDBFactory, IDBObjectStore, IDBKeyRange } = require(process.env.FAKE_INDEXEDDB_MODULE || 'fake-indexeddb');
 
 function database(indexedDB = new IDBFactory()) {
-  const context = vm.createContext({ indexedDB, Blob, TextEncoder, TextDecoder, crypto: webcrypto, Uint8Array, atob, btoa, LibraryAnalysis: require('../library-analysis') });
+  const context = vm.createContext({ indexedDB, IDBKeyRange, Blob, TextEncoder, TextDecoder, crypto: webcrypto, Uint8Array, atob, btoa, LibraryAnalysis: require('../library-analysis') });
   vm.runInContext(fs.readFileSync(require.resolve('../library-backup.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('../library.js'), 'utf8'), context);
   return context.ImageCollectorDB;
@@ -114,4 +114,36 @@ test('offline backups preserve file URL and large embedded-image keys', async ()
   for (const url of urls) await db.putCachedImage(url, new Blob(['media'], { type: 'image/png' }));
   const backup = await db.exportOfflineBackup(); await db.clearLibrary(); await db.importOfflineBackup(backup);
   for (const url of urls) assert.equal(await (await db.getCachedImage(url)).blob.text(), 'media');
+});
+
+test('v8 upgrade, 500 links, interruption, retry scope and deletion preserve library assets', async () => {
+  const workflow = require('../collection-workflow');
+  const factory = new IDBFactory();
+  await new Promise((resolve, reject) => {
+    const request = factory.open('image-collector-library', 8);
+    request.onupgradeneeded = () => request.result.createObjectStore('images', { keyPath: 'id' }).put({ id: url, url, tags: ['legacy'], favorite: true });
+    request.onsuccess = () => { request.result.close(); resolve(); };
+    request.onerror = () => reject(request.error);
+  });
+  const db = database(factory);
+  const batch = workflow.createBatch(Array.from({ length: 500 }, (_, i) => url + '?' + i).join('\n'), 'batch');
+  await db.createBatch(batch);
+  for (const [index, state] of ['success', 'failed', 'success'].entries()) {
+    Object.assign(batch.rows[index], { state, images: state === 'success' ? [{ url }] : [] });
+    Object.assign(batch, workflow.batchStats(batch.rows));
+    await db.saveBatchResult(batch, index);
+  }
+  batch.rows[3].state = 'running';
+  const saved = await database(factory).getBatch(batch.id);
+  assert.equal(saved.processed, 3);
+  assert.equal(workflow.batchQueue(saved.rows, 'pending').length, 497);
+  assert.equal(workflow.batchQueue(saved.rows, 'failed').length, 1);
+  assert.equal(workflow.batchQueue(saved.rows, 'one', 0).length, 0);
+  assert.equal(workflow.batchQueue(saved.rows, 'one', 1).length, 1);
+  assert.equal(workflow.batchAssets(saved.rows).length, 1);
+  await db.deleteBatch(batch.id);
+  assert.equal(await db.getBatch(batch.id), null);
+  assert.equal((await db.listBatches()).length, 0);
+  assert.equal((await db.getImage(url)).favorite, true);
+  assert.equal((await db.getImage(url)).tags[0], 'legacy');
 });

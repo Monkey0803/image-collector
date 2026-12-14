@@ -70,8 +70,13 @@
         <summary data-flow-label="linkImport">批量链接采集</summary>
         <div class="multi-page-content">
           <label class="settings-field"><span data-flow-label="links">每行一个页面或媒体链接（最多 500 个）</span><textarea id="linkImportInput" aria-describedby="linkImportStatus"></textarea></label>
-          <div class="utility-actions"><button id="collectLinks" class="subtle-button" type="button" data-flow-label="collect">开始采集</button><button id="retryLinks" class="subtle-button" type="button" data-flow-label="retry" disabled>重试失败项</button><button id="cancelLinks" class="subtle-button" type="button" data-flow-label="stop" disabled>停止</button></div>
+          <div class="utility-actions"><button id="collectLinks" class="subtle-button" type="button" data-flow-label="collect">开始采集</button><button id="resumeLinks" type="button" class="subtle-button" data-flow-label="resume" disabled>继续采集</button><button id="retryLinks" class="subtle-button" type="button" data-flow-label="retry" disabled>重试失败项</button><button id="cancelLinks" class="subtle-button" type="button" data-flow-label="stop" disabled>停止</button></div>
           <p id="linkImportStatus" class="settings-field-hint" role="status"></p>
+          <div id="batchTools" class="utility-actions" hidden>
+            <select id="batchFilter" aria-label="批量链接采集"><option value="all" data-flow-label="all">全部</option><option value="success" data-flow-label="ok">成功</option><option value="failed" data-flow-label="errors">失败</option><option value="pending" data-flow-label="queued">未执行</option></select>
+            <button id="copyFailures" type="button" class="subtle-button" data-flow-label="copyFailures">复制失败链接</button>
+            <button id="batchDownload" type="button" class="subtle-button" data-flow-label="downloadBatch">下载全部成功素材</button>
+          </div>
           <div id="linkImportResults" class="history-list"></div>
         </div>
       </details>
@@ -397,6 +402,7 @@
           </div>
           <div class="task-heading-actions"><button id="retryAllTasks" class="text-button" type="button">重试失败任务</button><button id="exportFailureReport" class="text-button" type="button">导出错误报告</button><button id="refreshTasks" class="text-button" type="button">刷新</button></div>
         </div>
+        <details class="wb-tool-panel" id="batchRecords"><summary data-flow-label="records">采集记录</summary><div id="batchList" class="history-list"></div></details>
         <div id="taskFilters" class="wb-task-filters" role="group" aria-label="任务分类">
           <button type="button" data-task-filter="all" aria-pressed="true" data-wb-label="taskAll">全部</button>
           <button type="button" data-task-filter="active" aria-pressed="false" data-wb-label="taskActive">进行中</button>

@@ -2,7 +2,9 @@
   'use strict';
 
   const DB_NAME = 'image-collector-library';
-  const DB_VERSION = 8;
+  const DB_VERSION = 9;
+  const BATCH_STORE = 'collectionBatches';
+  const RESULT_STORE = 'collectionResults';
   const IMAGE_STORE = 'images';
   const CACHE_STORE = 'imageCache';
   const SCAN_STORE = 'scans';
@@ -61,6 +63,8 @@
       const request = global.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const db = request.result;
+        if (!db.objectStoreNames.contains(BATCH_STORE)) db.createObjectStore(BATCH_STORE, { keyPath: 'id' });
+        if (!db.objectStoreNames.contains(RESULT_STORE)) db.createObjectStore(RESULT_STORE);
         if (!db.objectStoreNames.contains(TRASH_STORE)) db.createObjectStore(TRASH_STORE, { keyPath: 'id' });
         if (!db.objectStoreNames.contains(IMAGE_STORE)) {
           const store = db.createObjectStore(IMAGE_STORE, { keyPath: 'id' });
@@ -338,14 +342,62 @@
     return bulkUpsertAndUpdateImages(images);
   }
 
-  async function bulkUpsertAndUpdateImages(images, updates = {}) {
+  // Store each link independently. An unfinished link has no result and stays pending.
+  async function createBatch(batch) {
+    const db = await openDatabase();
+    const tx = db.transaction([BATCH_STORE, RESULT_STORE], 'readwrite');
+    const { rows, ...header } = batch;
+    tx.objectStore(BATCH_STORE).add({ ...header, total: rows.length });
+    rows.forEach((row, index) => tx.objectStore(RESULT_STORE).add(row, [batch.id, index]));
+    await transactionDone(tx);
+  }
+
+  async function listBatches() {
+    const db = await openDatabase();
+    const records = await requestValue(db.transaction(BATCH_STORE).objectStore(BATCH_STORE).getAll());
+    return records.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function batchRange(id) { return global.IDBKeyRange.bound([id, 0], [id, 499]); }
+
+  async function getBatch(id) {
+    const db = await openDatabase();
+    const tx = db.transaction([BATCH_STORE, RESULT_STORE]);
+    const [header, rows] = await Promise.all([
+      requestValue(tx.objectStore(BATCH_STORE).get(id)),
+      requestValue(tx.objectStore(RESULT_STORE).getAll(batchRange(id)))
+    ]);
+    return header ? { ...header, rows } : null;
+  }
+
+  async function deleteBatch(id) {
+    const db = await openDatabase();
+    const tx = db.transaction([BATCH_STORE, RESULT_STORE], 'readwrite');
+    tx.objectStore(BATCH_STORE).delete(id);
+    tx.objectStore(RESULT_STORE).delete(batchRange(id));
+    await transactionDone(tx);
+  }
+
+  async function saveBatchResult(batch, index) {
+    const { rows, ...header } = batch;
+    const row = rows[index];
+    return bulkUpsertAndUpdateImages(row.images, {}, { header, row, index });
+  }
+
+  async function bulkUpsertAndUpdateImages(images, updates = {}, checkpoint = null) {
     const incoming = [...new Map((Array.isArray(images) ? images : [])
       .map(normalizeImage)
       .filter(Boolean)
       .map((image) => [image.id, image])).values()];
-    if (!incoming.length) return [];
+    if (!incoming.length && !checkpoint) return [];
     const db = await openDatabase();
-    const transaction = db.transaction(IMAGE_STORE, 'readwrite');
+    const stores = checkpoint ? [BATCH_STORE, RESULT_STORE, IMAGE_STORE] : [IMAGE_STORE];
+    const transaction = db.transaction(stores, 'readwrite');
+    if (checkpoint) {
+      const { header, row, index } = checkpoint;
+      transaction.objectStore(BATCH_STORE).put(header);
+      transaction.objectStore(RESULT_STORE).put(row, [header.id, index]);
+    }
     const store = transaction.objectStore(IMAGE_STORE);
     const records = new Array(incoming.length);
     const requests = incoming.map((image, index) => new Promise((resolve, reject) => {
@@ -1095,6 +1147,7 @@
   }
 
   global.ImageCollectorDB = {
+    createBatch, getBatch, listBatches, saveBatchResult, deleteBatch,
     getImage,
     getCachedImage,
     putCachedImage,
