@@ -1426,6 +1426,7 @@ function renderAdapterCollectionOptions() {
 }
 
 function clearSiteAdapterForm() {
+  document.querySelector('#siteResult').textContent = '';
   [els.adapterHost, els.adapterSelector].forEach(WorkbenchUI.clearFieldError);
   [els.adapterHost, els.adapterSelector, els.adapterAttributes].forEach((input) => { if (input) input.value = ''; });
   if (els.adapterCollection) els.adapterCollection.value = '';
@@ -1545,6 +1546,8 @@ async function saveSiteAdapter() {
     if (!selector) WorkbenchUI.fieldError(els.adapterSelector, t('siteAdapterRequired'));
     (!hostPattern ? els.adapterHost : els.adapterSelector)?.focus(); return;
   }
+  try { document.querySelector(selector); }
+  catch { WorkbenchUI.fieldError(els.adapterSelector, t('siteAdapterRequired')); els.adapterSelector.focus(); return; }
   const existingIndex = state.siteAdapters.findIndex((entry) => entry.hostPattern === hostPattern.slice(0, 160) && entry.selector === selector.slice(0, 300));
   if (existingIndex < 0 && state.siteAdapters.length >= 30) { WorkbenchUI.fieldError(els.adapterHost, t('siteAdapterLimit')); return; }
   const collection = state.collections.find((entry) => entry.id === String(els.adapterCollection?.value || ''));
@@ -3547,7 +3550,7 @@ function pageSummaryForTabs(tabs) {
   };
 }
 
-async function scanOneTab(tab, scanId, quiet, pageIndex) {
+async function scanOneTab(tab, scanId, quiet, pageIndex, extra = {}) {
   const results = await withTimeout(
     async () => {
       const target = { tabId: tab.id, allFrames: true };
@@ -3558,7 +3561,7 @@ async function scanOneTab(tab, scanId, quiet, pageIndex) {
         else if (!quiet) showToast(response?.error || t('scanFailed'));
       }
       await chrome.scripting.executeScript({ target, files: ['media-core.js'] });
-      return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll, language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '', youtubeVideos }] });
+      return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll && (!quiet || extra.continueScan), language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '', youtubeVideos, ...extra }] });
     },
     quiet ? 30000 : 15000,
     t('scanTimeout')
@@ -3567,25 +3570,28 @@ async function scanOneTab(tab, scanId, quiet, pageIndex) {
   let duplicateCount = 0;
   let skipped = 0;
   let partial = false;
+  const reasons = new Set();
   for (const result of results || []) {
     const payload = result?.result || {};
+    for (const reason of payload.reasons || []) reasons.add(reason);
     const rawImages = Array.isArray(payload) ? payload : payload.images || [];
     duplicateCount += Array.isArray(payload) ? 0 : Number(payload.duplicateCount || 0);
     skipped += Array.isArray(payload) ? 0 : Number(payload.skipped || 0);
     partial = partial || Boolean(!Array.isArray(payload) && payload.partial);
     rawImages.forEach((image) => images.push({ ...image, pageUrl: tab.url || '', pageTitle: tab.title || '', tabId: tab.id, pageIndex }));
   }
-  return { tabId: tab.id, pageUrl: tab.url || '', pageTitle: tab.title || '', images, duplicateCount, skipped, partial };
+  return { tabId: tab.id, pageUrl: tab.url || '', pageTitle: tab.title || '', images, duplicateCount, skipped, partial, reasons: [...reasons] };
 }
 
 async function scanPage(options = {}) {
   const quiet = Boolean(options?.quiet);
-  if (!quiet && state.dynamicScanTimer) {
+  if (!quiet || options.continueScan) {
     clearTimeout(state.dynamicScanTimer);
     state.dynamicScanTimer = null;
-    state.dynamicScanPasses = 0;
+    state.dynamicScanPasses = options.continueScan ? 2 : 0;
   }
   const scanId = ++state.scanId;
+  state.incrementalScan = quiet ? scanId : null;
   state.sniffedVideos = [];
   state.sniffLoading = false;
   renderVideoSniffPanel();
@@ -3623,6 +3629,9 @@ async function scanPage(options = {}) {
     const previousScan = !quiet && ImageCollectorDB.findLatestScanForPages
       ? await ImageCollectorDB.findLatestScanForPages(tabs.map((tab) => tab.url))
       : null;
+    const samePages = quiet && tabs.length === state.pageRecords.length && tabs.every((tab, index) =>
+      state.pageRecords[index].tabId === tab.id && state.pageRecords[index].pageUrl === tab.url);
+    const reasons = new Set();
     const pageResults = [];
     let duplicateCount = 0;
     let skippedCount = 0;
@@ -3638,7 +3647,11 @@ async function scanPage(options = {}) {
       setScanStatusText(tabs.length > 1 ? t('scanningTab', { current: index + 1, total: tabs.length }) : (quiet ? t('updating') : t('scanningStatus')), 'active');
       if (!quiet) setScanPhase('discoveringImages');
       try {
-        const result = await scanOneTab(tab, scanId, quiet, index);
+        const extra = options.continueScan && samePages ? {
+          continueScan: true, known: state.images.filter((item) => item.tabId === tab.id || item.tabIds?.includes(tab.id)).map((item) => item.url)
+        } : {};
+        const result = await scanOneTab(tab, scanId, quiet, index, extra);
+        for (const reason of result.reasons) reasons.add(reason);
         pageResults.push(result);
         duplicateCount += result.duplicateCount;
         skippedCount += result.skipped;
@@ -3665,19 +3678,35 @@ async function scanPage(options = {}) {
         }
       }
     }
+    if (pageResults.some((page) => page.error)) reasons.add('unavailable');
+    if (samePages && !options.continueScan && state.scanStats.reasons?.length) {
+      for (const reason of state.scanStats.reasons) reasons.add(reason);
+      partialScan = true;
+    }
     state.duplicateCount = partialScan ? Math.max(state.duplicateCount, duplicateCount) : duplicateCount;
-    state.scanStats = { ...state.scanStats, discovered: merged.size, duplicates: state.duplicateCount, skipped: skippedCount, partial: partialScan };
+    state.scanStats = { ...state.scanStats, discovered: merged.size, duplicates: state.duplicateCount, skipped: skippedCount, partial: partialScan, reasons: [...reasons] };
     const discovered = [...merged.values()].map((image, index) => ({ ...image, format: image.format || 'other', id: `${index}-${image.url}`, index }));
-    if (quiet && partialScan) {
+    if (samePages) {
       const combined = new Map(state.images.map((image) => [image.url, image]));
       discovered.forEach((image) => {
         const previous = combined.get(image.url);
         combined.set(image.url, previous ? { ...previous, ...image, id: previous.id, index: previous.index } : image);
       });
       state.images = [...combined.values()];
+      const cap = Math.max(previousImageUrls.size, state.scanLimit * tabs.length);
+      if (!options.continueScan && state.scanLimit && state.images.length > cap) {
+        state.images = state.images.slice(0, cap);
+        state.scanStats.partial = true;
+        state.scanStats.reasons = [...new Set([...reasons, 'limit'])];
+      }
       state.scanStats.discovered = state.images.length;
     } else {
       state.images = discovered;
+    }
+    if (samePages) {
+      for (const page of pageResults) {
+        page.images = state.images.filter((item) => item.tabId === page.tabId || item.tabIds?.includes(page.tabId));
+      }
     }
     state.pageRecords = pageResults.map((page) => ({
       tabId: page.tabId, pageUrl: page.pageUrl, pageTitle: page.pageTitle,
@@ -3689,6 +3718,10 @@ async function scanPage(options = {}) {
     const reusableUrls = scanReusableUrls(state.pageRecords, previousScan);
     state.lastScan = { ...delta, previousId: previousScan?.id || '', scope: state.tabScope };
     const newImageCount = quiet ? discovered.filter((image) => !previousImageUrls.has(image.url)).length : delta.newCount;
+    if (samePages) {
+      previousSelectedUrls.clear();
+      for (const image of state.images) if (state.selected.has(image.id)) previousSelectedUrls.add(image.url);
+    }
     state.selected.clear();
     state.images.forEach((image) => { if (previousSelectedUrls.has(image.url)) state.selected.add(image.id); });
     await loadSniffedVideos(tabs.filter(tabCanBeScanned));
@@ -3702,6 +3735,7 @@ async function scanPage(options = {}) {
     // size filters and the details panel do not report a value never measured.
     await resolveUnresolvedDimensions(scanId);
     if (scanId !== state.scanId) return;
+    if (samePages && options.continueScan && discovered.length) await ImageCollectorDB.upsertImages(discovered);
     if (!quiet) await persistScanRecord(scanId, { tabs, delta, previousScan, reusableUrls });
     if (newImageCount > 0) showToast(t('newImagesFound', { count: newImageCount }), { kind: 'success' });
   } catch (error) {
@@ -3725,6 +3759,8 @@ async function scanPage(options = {}) {
       els.refresh.disabled = false;
       if (!quiet) updateScanStatus();
       render();
+      state.incrementalScan = null;
+      updateScanStats();
       scheduleDynamicRescan();
     }
   }
@@ -3985,7 +4021,7 @@ async function collectPageImages(options = {}) {
   };
   scanRules.includeSelectors = scanRules.includeSelectors.filter(validSelector);
   scanRules.excludeSelectors = scanRules.excludeSelectors.filter(validSelector);
-  const pageHost = String(location.hostname || '').toLowerCase();
+  const pageHost = String(location.hostname || (location.protocol === 'about:' ? new URL(document.baseURI).hostname : '')).toLowerCase();
   const hostMatches = (pattern) => {
     const normalized = String(pattern || '').toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
     if (!normalized) return false;
@@ -4016,7 +4052,7 @@ async function collectPageImages(options = {}) {
   const originalAttributes = [
     'data-original', 'data-original-src', 'data-full', 'data-full-src', 'data-large',
     'data-large-src', 'data-zoom', 'data-zoom-image', 'data-fallback-src', 'data-image-url',
-    'data-lazy', 'data-lazy-src', 'data-original-url', 'data-src'
+    'data-lazy', 'data-lazy-src', 'data-original-url', 'data-src', 'data-lazyload', 'data-hires', 'data-actualsrc'
   ];
 
   const waitForPageToSettle = () => new Promise((resolve) => {
@@ -4038,22 +4074,8 @@ async function collectPageImages(options = {}) {
     setTimeout(done, Math.min(1800, Math.max(0, deadline - Date.now())));
   });
 
-  if (options.autoScroll) {
-    const originalY = window.scrollY;
-    let y = 0;
-    const scrollDeadline = Date.now() + Math.min(7000, timeLimitMs);
-    for (let pass = 0; pass < 40 && Date.now() < scrollDeadline; pass += 1) {
-      const height = Math.max(document.body?.scrollHeight || 0, document.documentElement?.scrollHeight || 0);
-      if (y > height) break;
-      window.scrollTo(0, y);
-      await new Promise((resolve) => setTimeout(resolve, 180));
-      y += Math.max(window.innerHeight || 800, 800);
-    }
-    window.scrollTo(0, originalY);
-    // Scrolling and collecting are separate phases. Always keep a full
-    // collection budget after scrolling has finished.
-    deadline = Date.now() + timeLimitMs;
-  }
+  const known = new Set(options.known || []);
+  const reasons = new Set();
   if (!fast) await waitForPageToSettle();
 
   const formatFromUrl = MediaCore.formatFromUrl;
@@ -4105,11 +4127,12 @@ async function collectPageImages(options = {}) {
 
   let skippedCount = 0;
   const add = (rawUrl, width, height, source, alt = '', options = {}) => {
-    if (candidateLimit && found.length >= candidateLimit) { skippedCount += 1; return; }
+    if (candidateLimit && found.length >= candidateLimit) { reasons.add('limit'); skippedCount += 1; return; }
     const url = MediaCore.normalizeMediaUrl(normalizeUrl(rawUrl));
     if (!url || MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) { skippedCount += 1; return; }
     if (social && !includeSelectors.length && !options.videoMedia && /\/(?:profile_images|default_profile_images|emoji|avatars?)\/|\/(?:blank|spacer|placeholder|transparent)\.(?:gif|png|svg)(?:[?#]|$)/i.test(url)) return;
     const upgradedImage = source !== 'VIDEO' && !options.videoMedia ? platformOriginalUrl(url) : '';
+    if (known.has(upgradedImage || url)) return;
     if (upgradedImage) {
       options = { ...options, original: true, displayUrl: options.displayUrl || url,
         originalCandidates: [upgradedImage, ...(options.originalCandidates || [])], sizeFromElement: true };
@@ -4163,12 +4186,6 @@ async function collectPageImages(options = {}) {
     found.push(entry);
   };
   const elementSummary = (element) => element ? `<${String(element.tagName || '').toLowerCase()}${element.id ? ` id="${String(element.id).slice(0,80)}"` : ''}${element.className && typeof element.className === 'string' ? ` class="${element.className.slice(0,120)}"` : ''}>` : '';
-  const imageCandidates = (image) => [...[
-    image?.currentSrc, image?.src, image?.getAttribute?.('srcset'), image?.getAttribute?.('data-srcset'),
-    image?.getAttribute?.('data-src'), image?.getAttribute?.('data-original')
-  ].flatMap((value) => String(value || '').split(',').map((part) => part.trim().split(/\s+/)[0])).map(normalizeUrl).filter(Boolean),
-  ...[image?.src, image?.currentSrc].map(platformOriginalUrl).filter(Boolean)];
-
   const parseSrcset = (value) => String(value || '').split(',').map((part) => {
     const pieces = part.trim().split(/\s+/);
     const rawUrl = pieces.shift();
@@ -4193,15 +4210,21 @@ async function collectPageImages(options = {}) {
     }
     const parentLink = image.closest('a[href]')?.getAttribute('href');
     if (parentLink && imageLikeUrl(normalizeUrl(parentLink))) push(parentLink, 9000, true);
-    image.closest('picture')?.querySelectorAll('source[srcset]').forEach((source) => {
-      parseSrcset(source.getAttribute('srcset')).forEach((candidate) => push(candidate.rawUrl, 7000 + candidate.widthHint / 100, true, candidate.widthHint));
+    image.closest('picture')?.querySelectorAll('source[srcset],source[data-srcset],source[data-lazy-srcset]').forEach((source) => {
+      for (const attribute of ['srcset', 'data-srcset', 'data-lazy-srcset']) {
+        parseSrcset(source.getAttribute(attribute)).forEach((candidate) => {
+          const width = candidate.widthHint || candidate.density * (image.width || 1);
+          push(candidate.rawUrl, 7000 + width / 100, true, width);
+        });
+      }
     });
-    [image.getAttribute('srcset'), image.srcset, image.getAttribute('data-srcset')].forEach((srcset) => {
+    [image.getAttribute('srcset'), image.srcset, image.getAttribute('data-srcset'), image.getAttribute('data-lazy-srcset')].forEach((srcset) => {
       parseSrcset(srcset).forEach((candidate) => {
         // Instagram CDN 的 srcset 变体才是真实分辨率地址（签名参数不可改写），
         // 标记为原图候选，让下载/预览优先于页面当前显示的缩略图。
         const fromInstagramCdn = isInstagramCdnUrl(candidate.rawUrl);
-        push(candidate.rawUrl, 6500 + candidate.widthHint / 100, fromInstagramCdn, candidate.widthHint);
+        const width = candidate.widthHint || candidate.density * (image.width || 1);
+        push(candidate.rawUrl, 6500 + width / 100, fromInstagramCdn || candidate.density > 1 || candidate.widthHint > 0, width);
       });
     });
     push(image.currentSrc, 6000, false);
@@ -4214,6 +4237,7 @@ async function collectPageImages(options = {}) {
     if (best) {
       // 3.7.0：保留所有原图候选。主 URL 失败时，下载/预览应先尝试其它原图地址，
       // 而不是回退到页面当前显示的缩略图。
+      best.candidateUrls = [...new Set(candidates.map((candidate) => candidate.url))];
       best.originalCandidates = [...new Set(candidates.filter((candidate) => candidate.original).map((candidate) => candidate.url))];
     }
     return best;
@@ -4260,15 +4284,8 @@ async function collectPageImages(options = {}) {
   const collectCustomElement = (element, source = 'CUSTOM', attributes = []) => {
     if (!element || excluded(element)) return;
     const tagName = String(element.tagName || '').toLowerCase();
-    if (tagName === 'img') {
-      const chosen = chooseImageSource(element);
-      if (chosen) add(chosen.url, element.naturalWidth || element.width, element.naturalHeight || element.height, source, element.alt || '', {
-        displayUrl: normalizeUrl(element.currentSrc || element.src || element.getAttribute('data-src')) || chosen.url,
-        candidateUrls: imageCandidates(element), originalCandidates: chosen.originalCandidates, sourceElement: elementSummary(element),
-        original: chosen.original, quality: chosen.quality, widthHint: chosen.widthHint, adapterIds: adapterIdsFor(element), element
-      });
-    }
-    const values = [...new Set(['src', 'href', 'poster', 'srcset', 'data-srcset', 'data-src', 'data-original', 'data-full', 'data-large', 'data-image-url', ...attributes])];
+    // Standard image attributes are ranked once by chooseImageSource below.
+    const values = tagName === 'img' ? attributes : [...new Set(['src', 'href', 'poster', 'srcset', 'data-srcset', 'data-src', 'data-original', 'data-full', 'data-large', 'data-image-url', ...attributes])];
     values.forEach((attribute) => {
       const value = attribute === 'currentSrc' ? element.currentSrc : element.getAttribute?.(attribute);
       if (!value) return;
@@ -4285,21 +4302,47 @@ async function collectPageImages(options = {}) {
       try { document.querySelectorAll(selector).forEach((element) => collectCustomElement(element, 'RULE', activeAdapters.find((adapter) => adapter.selector === selector)?.attributes || [])); } catch { /* Ignore malformed user selectors. */ }
     });
   }
-  for (const image of document.images) {
-    if (expired()) break;
-    if (excluded(image) || (includeSelectors.length && !matchesAny(image, includeSelectors))) continue;
-    const chosen = chooseImageSource(image);
-    if (!chosen) continue;
-    const displayUrl = normalizeUrl(image.currentSrc || image.src || image.getAttribute('data-src')) || chosen.url;
-    add(chosen.url, image.naturalWidth || image.width, image.naturalHeight || image.height, 'IMG', image.alt || '', { sizeFromElement: !image.naturalWidth || chosen.url !== displayUrl,
-      displayUrl,
-      candidateUrls: imageCandidates(image), originalCandidates: chosen.originalCandidates, sourceElement: elementSummary(image),
-      original: chosen.original || chosen.url !== displayUrl,
-      quality: chosen.quality,
-      widthHint: chosen.widthHint,
-      adapterIds: adapterIdsFor(image),
-      element: image
-    });
+  const collectImages = () => {
+    for (const image of document.images) {
+      if (expired()) break;
+      if (excluded(image) || (includeSelectors.length && !matchesAny(image, includeSelectors))) continue;
+      const chosen = chooseImageSource(image);
+      if (!chosen) continue;
+      const displayUrl = normalizeUrl(image.currentSrc || image.src || image.getAttribute('data-src')) || chosen.url;
+      add(chosen.url, image.naturalWidth || image.width, image.naturalHeight || image.height, 'IMG', image.alt || '', { sizeFromElement: !image.naturalWidth || chosen.url !== displayUrl,
+        displayUrl,
+        candidateUrls: chosen.candidateUrls, originalCandidates: chosen.originalCandidates, sourceElement: elementSummary(image),
+        original: chosen.original || chosen.url !== displayUrl,
+        quality: chosen.quality,
+        widthHint: chosen.widthHint,
+        adapterIds: adapterIdsFor(image),
+        element: image
+      });
+    }
+  };
+  collectImages();
+  if (options.autoScroll) {
+    const originalY = window.scrollY;
+    const step = Math.max(1, window.innerHeight || 800);
+    const previous = globalThis.__imageCollectorScroll;
+    let y = options.continueScan && previous?.href === location.href ? previous.y : 0;
+    let idle = 0;
+    const scrollDeadline = Date.now() + Math.min(7000, timeLimitMs);
+    try {
+      for (let pass = 0; pass < 40 && Date.now() < scrollDeadline && idle < 3; pass++) {
+        if (requestedLimit && found.length >= requestedLimit) { reasons.add('limit'); break; }
+        const before = found.length;
+        const bottom = Math.max(0, (document.documentElement?.scrollHeight || document.body?.scrollHeight || 0) - step);
+        y = Math.min(y + step, bottom);
+        window.scrollTo(0, y);
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        collectImages();
+        idle = before === found.length ? idle + 1 : 0;
+      }
+      if (idle < 3 && !reasons.has('limit')) reasons.add('budget');
+      globalThis.__imageCollectorScroll = { href: location.href, y };
+    } finally { window.scrollTo(0, originalY); }
+    deadline = Date.now() + timeLimitMs;
   }
   for (const video of scanRules.scanVideoPosters ? document.querySelectorAll('video[poster]') : []) {
     if (expired()) break;
@@ -4458,21 +4501,34 @@ async function collectPageImages(options = {}) {
   }
   if (scanRules.scanCssBackground) {
     const allElements = [...document.querySelectorAll('*')];
-    const cssElements = allElements.length > maxCssElements
-      ? allElements.filter((element) => element.hasAttribute('style') || element.id || element.className).slice(0, maxCssElements)
+    const candidates = allElements.length > maxCssElements
+      ? allElements.filter((element) => element.hasAttribute('style') || element.id || element.className || element.matches('[data-bg],[data-background],[data-background-image]'))
       : allElements;
+    const lastCss = globalThis.__imageCollectorCss;
+    const offset = options.continueScan && lastCss?.href === location.href ? lastCss.offset : 0;
+    const cssElements = candidates.slice(offset, offset + maxCssElements);
+    let consumed = 0;
     for (const element of cssElements) {
-      if (expired()) break;
+      if (expired() || requestedLimit && found.length > requestedLimit) break;
+      consumed++;
       if (excluded(element) || (includeSelectors.length && !matchesAny(element, includeSelectors))) continue;
       const background = getComputedStyle(element).backgroundImage || '';
-      const matches = [...background.matchAll(/url\((?:"|')?(.*?)(?:"|')?\)/g)];
+      const matches = [...background.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi)]
+        .map((match) => match[1] || match[2] || match[3]);
+      for (const attribute of ['data-bg', 'data-background', 'data-background-image']) {
+        const raw = element.getAttribute?.(attribute);
+        if (raw && imageLikeUrl(normalizeUrl(raw))) matches.push(raw);
+      }
       if (!matches.length) continue;
       const rect = element.getBoundingClientRect();
       for (const match of matches) {
         if (expired()) break;
-        add(match[1], rect?.width, rect?.height, 'CSS', options.language === 'en' ? 'Background image' : '背景图片', { quality: 2000, adapterIds: adapterIdsFor(element), sizeFromElement: true });
+        add(match, rect?.width, rect?.height, 'CSS', options.language === 'en' ? 'Background image' : '背景图片', { quality: 2000, adapterIds: adapterIdsFor(element), sizeFromElement: true });
       }
     }
+    const next = offset + consumed;
+    if (next < candidates.length) reasons.add('limit');
+    globalThis.__imageCollectorCss = { href: location.href, offset: found.length > requestedLimit && requestedLimit ? offset : next };
   }
 
   const processInBatches = async (items, concurrency, worker) => {
@@ -4515,7 +4571,9 @@ async function collectPageImages(options = {}) {
     if (entryScore > existingScore) unique.set(key, entry);
   }
   const images = [...unique.values()].map(({ contentKey, element, ...image }) => image);
-  return { images: options.limit ? images.slice(0, Number(options.limit)) : images, duplicateCount, skipped: skippedCount, partial: expired() };
+  if (expired()) reasons.add('budget');
+  if (requestedLimit && images.length > requestedLimit) reasons.add('limit');
+  return { images: requestedLimit ? images.slice(0, requestedLimit) : images, duplicateCount, skipped: skippedCount, partial: reasons.size > 0, reasons: [...reasons] };
 }
 
 function matchesSharedMetricFilters(image, criteria = {}) {
@@ -4611,7 +4669,7 @@ function applyFilters() {
   updateSliderUI('size');
   updateAspectUI();
   updateFilterSummary();
-  state.pageRenderLimit = 120;
+  if (!state.incrementalScan) state.pageRenderLimit = 120;
   renderFormatTabs();
   renderSourceTabs();
   render();
@@ -5882,6 +5940,7 @@ function setLoading(loading, phase = 'scanning') {
   updateWorkbench();
 }
 function updateScanStats() {
+  globalThis.CollectorWorkflows?.updateContinuation();
   if (!els.scanStats) return;
   const stats = state.scanStats || {};
   const values = {

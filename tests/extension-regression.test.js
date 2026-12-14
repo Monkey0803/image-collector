@@ -454,7 +454,7 @@ test('dimensions come from the image rather than the element box', () => {
   assert.match(popup, /image\.dimensionsResolved === false/);
   assert.match(popup, /probe\.onload = \(\) => finish\(\{ width: probe\.naturalWidth/);
   // the box-position call sites must declare that their size is not the image size
-  assert.match(popup, /match\[1\], rect\?\.width, rect\?\.height, 'CSS'[^;]*sizeFromElement: true/);
+  assert.match(popup, /add\(match, rect\?\.width, rect\?\.height, 'CSS'[^;]*sizeFromElement: true/);
   assert.match(popup, /rect\.width, rect\.height, 'OBJECT'[^;]*sizeFromElement: true/);
   // an unmeasurable image keeps an empty size instead of a wrong one
   assert.match(popup, /image\.width = measured \? measured\.width : 0/);
@@ -635,7 +635,7 @@ test('Instagram CDN images are scanned and downloaded with the required referer'
   // srcset variants on the CDN become original candidates so the largest real
   // resolution is preferred instead of the page's current thumbnail.
   assert.match(popup, /const fromInstagramCdn = isInstagramCdnUrl\(candidate\.rawUrl\);/);
-  assert.match(popup, /push\(candidate\.rawUrl, 6500 \+ candidate\.widthHint \/ 100, fromInstagramCdn, candidate\.widthHint\)/);
+  assert.match(popup, /push\(candidate\.rawUrl, 6500 \+ width \/ 100, fromInstagramCdn[^;]*, width\)/);
   // Worker forces the instagram.com referer for these CDN hosts, even without a source page.
   assert.match(worker, /function isInstagramCdnUrl\(rawUrl\)/);
   assert.match(worker, /const targetsInstagramCdn = rawUrls\.some\(isInstagramCdnUrl\)/);

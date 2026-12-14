@@ -86,7 +86,7 @@ function checkUIContract(readFile = read) {
   if (!linked.includes('ui-tokens.css') || !linked.includes('popup.css') || linked.indexOf('ui-tokens.css') > linked.indexOf('popup.css')) errors.push('Design tokens must load before component CSS');
   if (!readFile('scripts/package-extension.sh').includes('  ui-tokens.css\n')) errors.push('Packaging omits the design tokens');
   const dynamicVariables = new Set(['--browser-text-scale', '--start', '--end', '--toast-bottom', '--menu-height', '--menu-left', '--menu-top']);
-  for (const file of ['popup.js', 'popup-workbench.js', 'workbench.js']) {
+  for (const file of ['popup.js', 'popup-workbench.js', 'workbench.js', 'popup-library-safety.js', 'popup-collection-workflow.js']) {
     const js = readFile(file);
     // Width, height and media transforms are the existing dynamic-data exceptions.
     for (const match of js.matchAll(/\.style\s*(?:\.\s*(\w+)|\[\s*['"]([^'"]+)['"]\s*\])\s*(=|\()/g)) {

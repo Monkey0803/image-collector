@@ -86,6 +86,11 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     await page.waitForFunction(() => state.images.length === 18 && !els.refresh.disabled);
     assert.equal(await page.locator('#imageGrid > article').count(), 18);
     console.log('PASS: real scanner populated 18 cards');
+    if (process.env.COLLECTOR_QA_FOCUS === 'incremental') {
+      await verifyIncrementalScan({ page, source, output });
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.COLLECTOR_QA_FOCUS === 'public') {
       await verifyPublicSamples({ page, context, output });
       return;
@@ -352,6 +357,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     await page.evaluate(() => { state.themeMode = 'dark'; applyAppearance(); switchView('page'); });
     await page.waitForTimeout(200);
     await page.screenshot({ path: path.join(output, 'current-page-dark.png') });
+    await verifyIncrementalScan({ page, source, output });
     assert.deepEqual(errors, [], 'no uncaught extension errors');
     console.log(`Artifacts: ${output}`);
   } catch (error) {
@@ -364,3 +370,43 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     fs.rmSync(profile, { recursive: true, force: true });
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
+
+async function verifyIncrementalScan({ page, source, output }) {
+  await source.bringToFront();
+  await source.evaluate(() => {
+    document.body.innerHTML = '<picture><source data-lazy-srcset="/image-100.svg 1x, /image-200.svg 2x"><img class="post" src="/image-1.svg"></picture>' +
+      '<img data-hires="/image-3.svg"><div data-bg="/image-4.svg"></div><iframe srcdoc=\'<img src="/image-5.svg">\'></iframe>';
+  });
+  await source.waitForFunction(() => document.querySelector('iframe')?.contentDocument?.images.length === 1);
+  await page.evaluate(async () => {
+    switchView('page');
+    state.autoScroll = false; state.tabScope = 'current'; state.scanLimit = 2;
+    state.scanRules = normalizeScanRules({}); state.siteAdapters = [];
+    await scanPage();
+    clearTimeout(state.dynamicScanTimer); state.dynamicScanTimer = null;
+    state.selected.add(state.images[0].id); render();
+  });
+  const selected = await page.evaluate(() => selectedImages()[0].url);
+  await page.locator('#continueScan').click();
+  await page.waitForFunction(() => !els.refresh.disabled && state.images.some((item) => item.url.endsWith('/image-4.svg')));
+  const matches = await page.evaluate(() => state.images.map((item) => new URL(item.url).pathname).sort());
+  assert.deepEqual(matches, ['/image-200.svg', '/image-3.svg', '/image-4.svg', '/image-5.svg']);
+  assert.equal(await page.evaluate(() => selectedImages()[0].url), selected);
+  await page.locator('[data-quick="large"]').click();
+  assert.equal(await page.evaluate(() => state.filtered.length), 0);
+  await page.locator('[data-quick="large"]').click();
+  await page.evaluate(() => openPreviewFromList(state.images.find((image) => image.url.endsWith('/image-200.svg'))));
+  await page.evaluate(() => { document.querySelector('#previewDetails').closest('details').open = true; });
+  const candidate = page.locator('#previewCandidateChoice');
+  await candidate.selectOption({ index: 1 });
+  await page.waitForFunction(() => els.previewImage.src === state.preview.preferredUrl);
+  await page.keyboard.press('Escape');
+  await page.locator('#editActiveSite').click();
+  await page.locator('#adapterSelector').fill('.post');
+  await page.locator('#previewSite').click();
+  await page.waitForFunction(() => document.querySelector('#siteResult').textContent.includes('image-200.svg'));
+  assert.doesNotMatch(await page.locator('#siteResult').innerText(), /image-(1|5)\.svg/);
+  assert.equal(await page.evaluate(() => state.siteAdapters.length), 0);
+  await page.screenshot({ path: path.join(output, 'site-preview.png') });
+  console.log('PASS: lazy picture, iframe, CSS, incremental cap, retained selection, quick filter, candidate choice and rule preview');
+}

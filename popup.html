@@ -174,6 +174,8 @@
 
       <section class="results-section">
         <div class="wb-grid-toolbar"><div data-grid-control></div><button id="openPageFilters" class="subtle-button" type="button" data-wb-label="filters">筛选</button></div>
+        <button type="button" id="continueScan" class="subtle-button" hidden>继续扫描</button>
+        <div class="utility-actions"><button type="button" class="text-button" id="editActiveSite" data-flow-label="editSite">调整当前站点规则</button></div>
         <div id="quickAssets" class="wb-task-filters" role="group" aria-label="快捷筛选">
           <button type="button" data-quick="original" data-flow-label="originalQuick" aria-pressed="false">原图</button>
           <button type="button" data-quick="large" data-flow-label="largeQuick" aria-pressed="false">长边 ≥ 1920</button>
@@ -460,6 +462,8 @@
           <label class="settings-field"><span>额外图片属性</span><input id="adapterAttributes" type="text" placeholder="例如：data-original,data-full" /></label>
           <label class="settings-field"><span>自动归档到集合</span><select id="adapterCollection"><option value="">不自动归档</option></select></label>
           <div class="settings-inline-actions"><button id="saveSiteAdapter" class="primary-button" type="button">保存站点规则</button><button id="clearSiteAdapter" class="subtle-button" type="button">清空表单</button></div>
+          <button type="button" class="subtle-button" id="previewSite" data-flow-label="previewSite">预览当前页匹配结果</button>
+          <p id="siteResult" class="settings-field-hint" role="status"></p>
           <div id="siteAdapterList" class="site-adapter-list"></div>
         </section></div></details>
 <details class="wb-settings-group"><summary data-wb-label="data">同步与数据</summary><div class="wb-tool-content">        <section data-settings-card="sync" class="settings-card settings-sync-card" aria-label="设置同步">

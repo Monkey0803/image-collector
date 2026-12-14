@@ -287,3 +287,42 @@ test('X detail route retains all photos of the requested tweet and best timed vi
   assert.equal(result.images.length, 3);
   assert.match(result.images[2].url, /high/);
 });
+
+test('incremental scroll collects virtualized rows, stops at three idle rounds and restores scroll', async () => {
+  const image = (id) => ({ src: 'https://example.org/' + id + '.png', getAttribute(name) { return name === 'src' ? this.src : null; }, closest: () => null });
+  const context = collectorContext([], { images: [image('a')] });
+  let passes = 0;
+  context.document.documentElement.scrollHeight = 9000;
+  context.window.scrollY = 10;
+  context.window.scrollTo = (_, y) => {
+    context.window.scrollY = y;
+    if (++passes === 1) context.document.images = [image('b')];
+  };
+  context.setTimeout = (fn) => fn();
+  vm.runInContext(collectSource(), context);
+  const result = await context.collectPageImages({ autoScroll: true });
+  assert.deepEqual(Array.from(result.images, (entry) => entry.url), ['https://example.org/a.png','https://example.org/b.png']);
+  assert.equal(passes, 5);
+  assert.equal(context.window.scrollY, 10);
+  context.document.images = [image('a'),image('b'),image('c')];
+  const first = await context.collectPageImages({ limit: 2 });
+  assert.ok(first.reasons.includes('limit'));
+  const next = await context.collectPageImages({ limit: 2, known: first.images.map((entry) => entry.url) });
+  assert.equal(next.images.length, 1);
+  assert.equal(next.images[0].url, 'https://example.org/c.png');
+});
+
+test('picture lazy source, density variants, original size and CSS URL with parentheses', async () => {
+  const source = { getAttribute: (name) => name === 'data-lazy-srcset' ? '/small.jpg 1x, /large.jpg 2x' : null };
+  const picture = { querySelectorAll: () => [source] };
+  const image = { src: '/fallback.jpg', width: 320, getAttribute: (name) => name === 'src' ? '/fallback.jpg' : null, closest: (selector) => selector === 'picture' ? picture : null };
+  const context = collectorContext([], { images: [image], hostname: 'example.org', baseURI: 'https://example.org/' });
+  const element = { getBoundingClientRect: () => ({width:20,height:20}), getAttribute: (key) => key === 'data-bg' ? '/lazy.png' : null };
+  context.document.querySelectorAll = (selector) => selector === '*' ? [element] : [];
+  context.getComputedStyle = () => ({ backgroundImage: 'url("/cover(1).jpg")' });
+  vm.runInContext(collectSource(), context);
+  const result = await context.collectPageImages();
+  assert.deepEqual(Array.from(result.images, (entry) => new URL(entry.url).pathname), ['/large.jpg','/cover(1).jpg','/lazy.png']);
+  assert.ok(result.images[0].candidateUrls.includes('https://example.org/small.jpg'));
+  assert.ok(result.images.every((entry) => !entry.dimensionsResolved));
+});
