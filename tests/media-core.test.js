@@ -106,3 +106,12 @@ test('Meta separate DASH renditions are not offered as complete direct videos', 
   assert.equal(MediaCore.isSeparateMetaTrackUrl(url('xpv_progressive.FACEBOOK..C3.720.dash_h264-basic-gen2_720p')),false);
   assert.equal(require('../video-core').classifyVideoRequest(url('dash_r2av1-r1gen2vp9-adv_q30'),{pageUrl:'https://www.facebook.com/'}),null);
 });
+
+test('failure filters distinguish sign-in, restriction, stale links, throttling and network errors', () => {
+  assert.deepEqual(['http-401','http-403','http-410','http-429','NETWORK_FAILED','timeout','unknown'].map(MediaCore.failureReason),
+    ['login','access','expired','rate','network','network','other']);
+});
+test('choosing an original candidate preserves fallback and retry ordering', () => {
+  const image = { url: 'https://example.com/thumb.jpg', preferredUrl: 'https://example.com/full.jpg' };
+  assert.deepEqual(MediaCore.candidates(MediaCore.downloadDescriptor(image)), [image.preferredUrl, image.url]);
+});

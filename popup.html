@@ -174,6 +174,12 @@
 
       <section class="results-section">
         <div class="wb-grid-toolbar"><div data-grid-control></div><button id="openPageFilters" class="subtle-button" type="button" data-wb-label="filters">筛选</button></div>
+        <div id="quickAssets" class="wb-task-filters" role="group" aria-label="快捷筛选">
+          <button type="button" data-quick="original" data-flow-label="originalQuick" aria-pressed="false">原图</button>
+          <button type="button" data-quick="large" data-flow-label="largeQuick" aria-pressed="false">长边 ≥ 1920</button>
+          <button type="button" data-quick="animated" data-flow-label="animatedQuick" aria-pressed="false">动图</button>
+          <button type="button" data-quick="unsaved" data-flow-label="unsavedQuick" aria-pressed="false">未下载</button>
+        </div>
         <div id="activeFilterChips" class="wb-filter-chips" aria-live="polite"></div>
         <div class="results-heading">
           <h2 id="resultsTitle">图片结果</h2>
@@ -411,6 +417,12 @@
         </div>
         <p class="task-summary" id="taskSummary">正在读取任务…</p>
         <div class="wb-task-pagination"><button id="previousTaskPage" class="subtle-button" type="button" data-wb-label="previousPage" disabled>上一页</button><span id="taskPageSummary" role="status" aria-live="polite"></span><button id="nextTaskPage" class="subtle-button" type="button" data-wb-label="nextPage" disabled>下一页</button></div>
+        <label class="settings-field"><span data-flow-label="reason">失败原因</span><select id="taskReason">
+          <option value="" data-flow-label="all">全部</option><option value="login" data-flow-label="login">需登录</option>
+          <option value="access" data-flow-label="access">访问受限</option><option value="expired" data-flow-label="expired">链接失效</option>
+          <option value="rate" data-flow-label="rate">请求过多</option><option value="network" data-flow-label="network">网络异常</option>
+          <option value="other" data-flow-label="other">其他</option>
+        </select></label>
         <div id="taskList" class="history-list"></div>
         <div id="taskEmpty" class="empty-state" hidden>
           <div class="empty-icon" data-ui-icon="tasks" aria-hidden="true"></div>
@@ -490,6 +502,13 @@
 
         <div class="download-options">
           <div class="download-options-content">
+            <label class="settings-field"><span data-flow-label="profiles">下载方案</span><select id="downloadProfile"></select></label>
+            <div class="utility-actions">
+              <button class="subtle-button" id="applyProfile" type="button" data-flow-label="apply">应用</button>
+              <button class="subtle-button" id="saveProfile" type="button" data-flow-label="saveProfile">保存为新方案</button>
+              <button class="subtle-button" id="renameProfile" type="button" data-flow-label="rename">重命名</button>
+              <button class="subtle-button danger" id="deleteProfile" type="button" data-flow-label="remove">删除</button>
+            </div>
             <div class="download-settings">
               <label><input id="skipDownloaded" type="checkbox" /><span data-flow-label="skipDownloaded">跳过此前已下载的素材</span></label>
               <label><span data-flow-label="imageFormat">静态图片格式</span><select id="imageOutputFormat"><option value="original" data-flow-label="original">原文件</option><option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label>
@@ -524,6 +543,7 @@
               </select></label>
               <label class="filename-setting"><span>文件名模板</span><input id="filenameTemplate" type="text" value="{name}" placeholder="{name}" title="支持 {name}、{filename}、{domain}、{format}、{width}、{height}、{date}" aria-label="文件名模板" /></label>
             </div>
+            <div class="settings-field-hint" id="pathPreview" role="status"></div>
             <div class="utility-actions">
               <button id="exportJson" type="button">导出 JSON</button>
               <button id="exportCsv" type="button">导出 CSV</button>

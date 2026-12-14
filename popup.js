@@ -228,7 +228,7 @@ async function persistRuleConfiguration(changes, options) {
     const patch = typeof changes === 'function' ? changes(state) : changes;
     const payload = { ...syncConfigurationPayload(), syncSettings: state.syncSettings, ...patch };
     const retry = options.retry || (async () => { if (await saveRuleConfiguration(changes, { host })) showToast(t('syncSaved'), { kind: 'success' }); });
-    if (!await safeStorageSet(payload)) {
+    if (!await safeStorageSet({ ...payload, ...options.local })) {
       WorkbenchUI.formNotice(host, WorkbenchUI.label(state.language, 'configSaveFailed'), retry, state.language);
       return false;
     }
@@ -1088,6 +1088,7 @@ function bindEvents() {
   }));
   // Always-visible video shortcut: toggles between "video only" and "all".
   on(els.videoQuickFilter, 'click', () => {
+    state.quickAsset = '';
     state.format = state.format === 'video' ? 'all' : 'video';
     applyFilters();
   });
@@ -2814,7 +2815,8 @@ async function loadTasks() {
   const filter = state.taskFilter;
   try {
     await recoverTaskState();
-    const page = await ImageCollectorDB.listDownloadsPage({ filter, limit: 50, before: cursor });
+    const page = state.taskReason ? await failurePage(state.taskReason, cursor)
+      : await ImageCollectorDB.listDownloadsPage({ filter, limit: 50, before: cursor });
     if (token !== state.taskLoadToken) return;
     state.taskRecords = page.items; state.taskTotal = page.total; state.taskNextCursor = page.nextCursor;
     if (!page.items.length && cursor) { state.taskPageCursor = null; state.taskPageHistory = []; return loadTasks(); }
@@ -2839,7 +2841,23 @@ function changeTaskPage(direction) {
   loadTasks();
 }
 
-function changeTaskFilter(filter) {
+async function filteredFailures(reason) {
+  const records = await ImageCollectorDB.listAllDownloads('failed');
+  if (!reason) return records;
+  return records.map((record) => ({
+    ...record, failedItems: failureReportItemsFor(record).filter((item) => MediaCore.failureReason(item.code || record.errorCode) === reason)
+  })).filter((record) => record.failedItems.length);
+}
+
+async function failurePage(reason, offset = 0) {
+  const records = await filteredFailures(reason);
+  const end = Number(offset) + 50;
+  return { items: records.slice(Number(offset), end), total: records.length, nextCursor: end < records.length ? end : null };
+}
+
+function changeTaskFilter(filter, reason = '') {
+  state.taskReason = reason;
+  document.querySelector('#taskReason').value = reason;
   state.taskFilter = filter; state.taskPageCursor = null; state.taskNextCursor = null; state.taskPageHistory = [];
   loadTasks();
 }
@@ -2968,7 +2986,7 @@ function failureReportItemsFor(record) {
 async function retryTask(record) {
   const failed = failedItemsFor(record);
   if (!failed.length) { showToast(t('noFailedTasks')); return; }
-  await downloadImages(MediaCore.retryDescriptors(record), record.kind === 'zip', record.options);
+  await downloadImages(MediaCore.retryDescriptors(record), record.kind === 'zip', { ...record.options, skipDownloaded: true });
 }
 
 async function copyFailureUrls(record) {
@@ -2981,7 +2999,7 @@ async function copyFailureUrls(record) {
 }
 
 async function exportFailureReport() {
-  const records = await ImageCollectorDB.listAllDownloads('failed').catch(() => null);
+  const records = await filteredFailures(state.taskReason).catch(() => null);
   if (!records) { showToast(t('storageUnavailable')); return; }
   const failures = records.flatMap((record) => failureReportItemsFor(record).map((failure) => ({
     taskId: record.jobId || record.id || '', kind: record.kind || 'images', status: record.status || '',
@@ -3001,7 +3019,7 @@ async function sendTaskAction(record, type) {
 }
 
 async function retryAllTasks() {
-  const records = await ImageCollectorDB.listAllDownloads('failed').catch(() => null);
+  const records = await filteredFailures(state.taskReason).catch(() => null);
   if (!records) { showToast(t('storageUnavailable')); return; }
   const failed = records.filter((record) => failedItemsFor(record).length);
   if (!failed.length) { showToast(t('noFailedTasks')); return; }
@@ -4544,6 +4562,7 @@ function applyFilters() {
     : sourceFiltered.filter((image) => (state.format === 'video' ? isVideoResult(image) : formatCategory(image.format) === state.format));
   const query = state.searchQuery.toLowerCase();
   state.filtered = sortImages(formatFiltered.filter((image) => {
+    if (state.quickAsset && !globalThis.CollectorWorkflows.matchesQuick(image, state.quickAsset)) return false;
     if (!query) return true;
     let hostname = '';
     try { hostname = new URL(image.url).hostname; } catch { /* Keep URL search available. */ }
@@ -4969,6 +4988,7 @@ function updateScopeIndicator() {
 }
 
 function clearAllFilters() {
+  state.quickAsset = '';
   if (els.minWidth) els.minWidth.value = 0;
   if (els.maxWidth) els.maxWidth.value = els.maxWidth.max;
   if (els.minHeight) els.minHeight.value = 0;

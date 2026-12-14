@@ -104,6 +104,8 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
     await ImageCollectorDB.saveDownload({ id: 'p2-refresh-source-task', kind: 'images', status: 'failed', urls: [image.url], images: [image], count: 1, options: { filenameTemplate: 'refreshed_{name}', language: 'zh' }, failedItems: [{ url: image.url, image, code: 'NETWORK', error: 'Injected source failure', stage: 'download' }] });
     state.taskFilter = 'all'; state.taskPageCursor = null; state.taskPageHistory = []; switchView('tasks'); await loadTasks();
   }, fixtureBase);
+  await page.locator('#taskReason').selectOption('network');
+  await page.waitForFunction(() => state.taskReason === 'network' && state.taskRecords.every((row) => row.failedItems.some((item) => MediaCore.failureReason(item.code) === 'network')));
   const failedTask = page.locator('[data-task-id="p2-refresh-source-task"]');
   await failedTask.locator('.task-failure-summary > summary').click();
   await failedTask.locator('.task-failure-list button').click();
@@ -164,6 +166,26 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   assert.equal(uiTask.options.imageFormat, 'png'); assert.equal(uiTask.options.imageMaxEdge, 640);
   const pngFile = await bytesFor(uiTask); assert.deepEqual([...pngFile.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
   await page.screenshot({ path: path.join(output, 'p2-links-output.png') });
+  await page.locator('#saveProfile').click();
+  await page.locator('#batchActionTagInput').fill('QA PNG');
+  await page.locator('#batchActionConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#downloadProfile').value);
+  await page.locator('#renameProfile').click();
+  await page.locator('#batchActionTagInput').fill('QA PNG 640');
+  await page.locator('#batchActionConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#downloadProfile').selectedOptions[0].textContent === 'QA PNG 640');
+  await page.locator('#imageOutputFormat').selectOption('jpeg');
+  await page.locator('#applyProfile').click();
+  await page.waitForFunction(() => state.outputPreferences.imageFormat === 'png');
+  await page.locator('#deleteProfile').click();
+  await page.locator('#batchActionConfirm').click();
+  await page.waitForFunction(() => !document.querySelector('#downloadProfile').value);
+  const planned = await page.evaluate((image) => chrome.runtime.sendMessage({
+    type: 'previewOutputPaths', images: [image, image], zip: true,
+    settings: { imageMaxEdge: 640, imageFormat: 'webp', zipLayout: 'format', filenameTemplate: '{width}x{height}' }
+  }), { ...image, width: 800, height: 400 });
+  assert.deepEqual(planned, ['webp/640x320.webp', 'webp/640x320-2.webp']);
+  evidence.profileAndPaths = planned;
   let layouts = 0;
   for (const language of ['zh', 'en']) for (const theme of ['light', 'dark']) for (const width of [320, 360, 400, 540, 600]) for (const height of [480, 900]) for (const scale of [1, 1.5, 2]) {
     await page.setViewportSize({ width, height });
@@ -180,6 +202,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   // A second extension document simulates closing and reopening the side panel.
   const openPanel = async () => {
     const other = await context.newPage();
+    other.on('pageerror', (error) => console.error('Panel error', error.message));
     await other.goto(page.url());
     await other.waitForFunction(() => document.body.getAttribute('aria-busy') === 'false');
     await other.evaluate(() => { document.querySelector('#linkImportPanel').open = true; });
@@ -194,7 +217,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   });
   await first.locator('#linkImportInput').fill(links.join('\n'));
   await first.locator('#collectLinks').click();
-  await first.waitForFunction(async () => (await ImageCollectorDB.listBatches())[0]?.processed === 1);
+  await waitForBrowser(first, async () => (await ImageCollectorDB.listBatches()).some((batch) => batch.total === 500 && batch.processed === 1));
   await first.close();
   const reopened = await openPanel();
   await reopened.waitForFunction(() => document.querySelector('#resumeLinks').disabled === false);
@@ -206,7 +229,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   await reopened.evaluate(() => { switchView('tasks'); document.querySelector('#batchRecords').open = true; });
   await reopened.locator('#batchList .danger').first().click();
   await reopened.locator('#batchActionConfirm').click();
-  await reopened.waitForFunction(async (id) => !(await ImageCollectorDB.getBatch(id)), before.id);
+  await waitForBrowser(reopened, async (id) => !(await ImageCollectorDB.getBatch(id)), before.id);
   assert.ok(await reopened.evaluate((url) => ImageCollectorDB.getImage(url), links[0]));
   await reopened.close();
   evidence.resumedLinks = 500;

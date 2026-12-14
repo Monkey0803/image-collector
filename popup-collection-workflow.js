@@ -3,6 +3,8 @@
   'use strict';
   const translations = {
     zh: {
+      originalQuick: '原图', largeQuick: '长边 ≥ 1920', animatedQuick: '动图', unsavedQuick: '未下载', reason: '失败原因', login: '需登录', access: '访问受限', expired: '链接失效', rate: '请求过多', network: '网络异常', other: '其他',
+      profiles: '下载方案', apply: '应用', saveProfile: '保存为新方案', rename: '重命名', remove: '删除', noProfile: '尚未保存方案', profileName: '请输入唯一的方案名称', deleteProfile: '删除下载方案“{name}”？当前设置会保留。', applied: '已应用下载方案', estimate: '共 {count} 项，预计跳过 {skip} · 静态图 {format} · 已知源文件 {size}', paths: '预计路径（最多 3 项，重名由浏览器处理）', quick: '快捷筛选', candidate: '预览与下载地址',
       refreshFailures: '刷新失败项来源', resume: '继续采集', retryOne: '重试此项', more: '加载更多', clearFilter: '显示全部', all: '全部', ok: '成功', errors: '失败', queued: '未执行', copyFailures: '复制失败链接', downloadBatch: '下载全部成功素材', records: '采集记录', noRecords: '粘贴链接采集后可在这里继续。', openBatch: '查看批次', removeBatch: '删除记录', removeConfirm: '删除此批采集进度和结果记录？已入库素材会保留。', busy: '其他窗口正在处理该批次。', pausing: '当前链接处理完成后暂停。', progress: '已处理 {processed}/{total}，成功 {success}，失败 {failed}，发现 {found} 项素材，重复 {duplicates}，无效链接 {invalid}。',
       linkImport: '批量链接采集', links: '每行一个页面或媒体链接（最多 500 个）', collect: '开始采集', retry: '重试失败项', stop: '暂停',
       refreshSelected: '刷新选中素材来源', refreshSource: '刷新来源地址', skipDownloaded: '跳过此前已下载的素材', imageFormat: '静态图片格式', original: '原文件', maxEdge: '图片最长边', unlimited: '不限', videoQuality: '视频清晰度上限', highest: '最高可用',
@@ -13,6 +15,8 @@
       files: '下载文件', zip: '下载 ZIP', library: '查看素材库', working: '处理中…', preferenceFailed: '下载偏好保存失败，请重试。', openSource: '打开来源', inspectQuality: '读取可用清晰度', chooseQuality: '下载清晰度', unknownSize: '大小未知', estimated: '约', qualitySelected: '已选择 {height}p，下载时重新解析来源。', noQuality: '没有可选择的清晰度，保留原文件下载。'
     },
     en: {
+      originalQuick: 'Original', largeQuick: 'Long edge ≥ 1920', animatedQuick: 'Animated', unsavedQuick: 'Not downloaded', reason: 'Failure reason', login: 'Sign in', access: 'Restricted', expired: 'Link unavailable', rate: 'Rate limit', network: 'Network', other: 'Other',
+      profiles: 'Download profiles', apply: 'Apply', saveProfile: 'Save new profile', rename: 'Rename', remove: 'Delete', noProfile: 'No saved profiles', profileName: 'Enter a unique profile name', deleteProfile: 'Delete “{name}”? Current settings will be kept.', applied: 'Profile applied', estimate: '{count} items, estimated skips {skip} · Still images {format} · Known source size {size}', paths: 'Estimated paths (up to 3, browser resolves conflicts)', quick: 'Quick filters', candidate: 'Preview and download URL',
       refreshFailures: 'Refresh failed sources', resume: 'Continue', retryOne: 'Retry this link', more: 'Load more', clearFilter: 'Show all', all: 'All', ok: 'Succeeded', errors: 'Failed', queued: 'Pending', copyFailures: 'Copy failed URLs', downloadBatch: 'Download successful results', records: 'Collection history', noRecords: 'Collect links to resume a batch here.', openBatch: 'View batch', removeBatch: 'Delete record', removeConfirm: 'Delete this batch and its progress? Library assets will be kept.', busy: 'Another window is processing this batch.', pausing: 'Pausing after this link.', progress: 'Processed {processed}/{total}. Succeeded {success}, failed {failed}, assets {found}, duplicates {duplicates}, invalid URLs {invalid}.',
       linkImport: 'Collect pasted links', links: 'One page or media URL per line (up to 500)', collect: 'Start collecting', retry: 'Retry failed links', stop: 'Pause',
       refreshSelected: 'Refresh selected sources', refreshSource: 'Refresh source URL', skipDownloaded: 'Skip previously saved assets', imageFormat: 'Static image format', original: 'Original file', maxEdge: 'Image longest edge', unlimited: 'Unlimited', videoQuality: 'Video resolution limit', highest: 'Highest available',
@@ -32,6 +36,8 @@
   }
   function refreshBadges() {
     savedKeys = CollectionWorkflow.downloadIndex(history, state.outputPreferences);
+    if (state.quickAsset === 'unsaved') applyFilters();
+    else updateOutput();
     for (const grid of [els.grid, els.libraryGrid]) {
       for (const card of grid.children) {
         const image = grid === els.grid ? state.images.find((item) => item.id === card.dataset.imageId) : state.libraryRecords.get(card.dataset.url);
@@ -43,10 +49,120 @@
   function decorate(meta, image) {
     if (!meta) return;
     meta.querySelector('[data-downloaded-badge]')?.remove();
-    if (!CollectionWorkflow.downloadIdentities(image).some((key) => savedKeys.has(key))) return;
+    if (!alreadySaved(image)) return;
     const badge = document.createElement('span'); badge.className = 'format-badge'; badge.dataset.downloadedBadge = ''; badge.textContent = text('saved'); meta.append(badge);
   }
+  function alreadySaved(image) {
+    return CollectionWorkflow.downloadIdentities(image).some((key) => savedKeys.has(key));
+  }
+  function matchesQuick(image, filter) {
+    switch (filter) {
+      case 'original': return Boolean(image.original || image.originalCandidates?.length);
+      case 'large': return !isVideoResult(image) && Math.max(image.width || 0, image.height || 0) >= 1920;
+      case 'animated': return !isVideoResult(image) && (image.animated || ['gif', 'apng'].includes(image.format));
+      case 'unsaved': return !alreadySaved(image);
+      default: return true;
+    }
+  }
+  const quick = document.querySelector('#quickAssets');
+  quick.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-quick]');
+    if (!button) return;
+    state.quickAsset = state.quickAsset === button.dataset.quick ? '' : button.dataset.quick;
+    if (state.format === 'video') state.format = 'all';
+    applyFilters();
+  });
+  document.querySelector('#taskReason').addEventListener('change', (event) => changeTaskFilter('failed', event.target.value));
+  const profile = document.querySelector('#downloadProfile');
+  const paths = document.querySelector('#pathPreview');
+  const settings = document.querySelector('.wb-download-settings');
+  const outputKeys = ['saveAs', 'zipLayout', 'conflictAction', 'filenameTemplate', 'dateFolder'];
+  let profiles = [];
+  let previewTimer;
+  let previewGeneration = 0;
+  function currentSettings() {
+    const values = Object.fromEntries(outputKeys.map((key) => [key, state[key]]));
+    return MediaCore.downloadOptions({ ...values, ...state.outputPreferences, filenameTemplate: els.filenameTemplate.value, language: state.language });
+  }
+  function updateOutput(scope = currentDownloadScope()) {
+    for (const button of quick.children) button.setAttribute('aria-pressed', String(button.dataset.quick === state.quickAsset));
+    const label = document.querySelector('#downloadScopeDescription');
+    if (!label) return;
+    const options = currentSettings();
+    const pending = options.skipDownloaded ? scope.targets.filter((image) => !alreadySaved(image)) : scope.targets;
+    const known = pending.reduce((total, image) => total + Math.max(0, Number(image.size) || 0), 0);
+    const format = options.imageFormat === 'original' ? text('original') : options.imageFormat.toUpperCase();
+    let summary = document.querySelector('#outputSummary');
+    if (!summary) {
+      summary = document.createElement('div'); summary.id = 'outputSummary'; summary.className = 'settings-field-hint';
+      label.after(summary);
+    }
+    summary.hidden = !scope.targets.length;
+    summary.textContent = text('estimate', { count: scope.targets.length, skip: scope.targets.length - pending.length, format, size: known ? formatBytes(known) : text('unknownSize') });
+    clearTimeout(previewTimer);
+    const generation = ++previewGeneration;
+    if (!settings.open || !paths.closest('details').open) return;
+    paths.replaceChildren();
+    const images = pending.slice(0, 3).map((item) => MediaCore.downloadDescriptor(item));
+    if (!images.length) return;
+    const zip = state.downloadFormat === 'zip';
+    previewTimer = setTimeout(async () => {
+      try {
+        const names = await chrome.runtime.sendMessage({ type: 'previewOutputPaths', settings: options, images, zip });
+        if (generation !== previewGeneration) return;
+        paths.textContent = text('paths');
+        for (const name of names) { const line = document.createElement('div'); line.textContent = name; paths.append(line); }
+      } catch { if (generation === previewGeneration) paths.textContent = text('failed'); }
+    }, 120);
+  }
+  els.filenameTemplate.addEventListener('input', () => updateOutput());
+  settings.addEventListener('toggle', () => updateOutput(), true);
+  settings.addEventListener('change', () => updateOutput());
+  function renderProfiles(id = profile.value) {
+    profile.replaceChildren();
+    for (const item of profiles) profile.add(new Option(item.name, item.id));
+    if (!profiles.length) profile.add(new Option(text('noProfile'), ''));
+    if (profiles.some((item) => item.id === id)) profile.value = id;
+    for (const key of ['applyProfile', 'renameProfile', 'deleteProfile']) document.getElementById(key).disabled = !profiles.length;
+  }
+  async function publishProfiles(next, id) {
+    await chrome.storage.local.set({ downloadProfiles: next });
+    profiles = next; renderProfiles(id);
+  }
+  async function editProfile(rename) {
+    const selected = profiles.find((item) => item.id === profile.value);
+    const id = rename ? selected.id : crypto.randomUUID();
+    const snapshot = rename ? selected : { id, options: currentSettings(), mode: state.downloadFormat };
+    await promptUIValue(text(rename ? 'rename' : 'saveProfile'), text('profileName'), async (name) => {
+      if (!name.trim() || profiles.some((item) => item.id !== id && item.name === name.trim())) throw new Error();
+      await publishProfiles([...profiles.filter((item) => item.id !== id), { ...snapshot, name: name.trim() }], id);
+    });
+  }
+  document.querySelector('#saveProfile').addEventListener('click', () => editProfile(false));
+  document.querySelector('#renameProfile').addEventListener('click', () => editProfile(true));
+  document.querySelector('#deleteProfile').addEventListener('click', () => {
+    const id = profile.value;
+    confirmUIAction(text('deleteProfile', { name: profile.selectedOptions[0].textContent }), () => publishProfiles(profiles.filter((item) => item.id !== id)));
+  });
+  async function applyProfile(item) {
+    const options = MediaCore.downloadOptions(item.options);
+    const outputPreferences = Object.fromEntries(Object.keys(controls).map((key) => [key, options[key]]));
+    const patch = Object.fromEntries(outputKeys.map((key) => [key, options[key]]));
+    if (!await saveRuleConfiguration(patch, { host: settings, local: { outputPreferences }, retry: () => applyProfile(item) })) return;
+    for (const key of outputKeys) els[key][els[key].type === 'checkbox' ? 'checked' : 'value'] = state[key];
+    state.downloadFormat = item.mode === 'zip' ? 'zip' : 'files';
+    state.outputPreferences = outputPreferences;
+    updatePreferences(); refreshBadges(); updateWorkbench();
+    showToast(text('applied'), { kind: 'success' });
+  }
+  document.querySelector('#applyProfile').addEventListener('click', () => applyProfile(profiles.find((item) => item.id === profile.value)));
+  renderProfiles();
+  chrome.storage.local.get({ downloadProfiles: [] }).then((data) => {
+    profiles = data.downloadProfiles; renderProfiles();
+  }).catch(() => showToast(text('failed')));
   function translate() {
+    quick.setAttribute('aria-label', text('quick'));
+    renderProfiles();
     document.querySelectorAll('[data-flow-label]').forEach((node) => { node.textContent = text(node.dataset.flowLabel); });
     document.querySelector('#linkImportInput').setAttribute('aria-label', text('links'));
     for (const [key, control] of Object.entries(controls)) control.setAttribute('aria-label', text({ imageMaxEdge: 'maxEdge', videoMaxHeight: 'videoQuality' }[key] || key));
@@ -160,8 +276,22 @@
   const qualityStatus = document.createElement('p'); qualityStatus.className = 'settings-field-hint'; qualityStatus.setAttribute('role', 'status');
   qualityLabel.append(qualityTitle, quality); qualityPanel.append(inspect, qualityLabel, qualityStatus);
   document.querySelector('.preview-body').append(qualityPanel);
+  const choice = document.createElement('select');
+  choice.id = 'previewCandidateChoice';
+  choice.hidden = true;
+  document.querySelector('#previewCandidates').before(choice);
+  choice.addEventListener('change', () => {
+    const image = state.preview;
+    if (!image) return;
+    image.preferredUrl = choice.value;
+    loadPreviewWithFallback(image);
+  });
   let qualityImage = null; let qualityGeneration = 0; let variants = [];
   function previewChanged(image) {
+    choice.setAttribute('aria-label', text('candidate'));
+    choice.replaceChildren();
+    if (!isVideoResult(image)) for (const url of previewCandidates(image)) choice.add(new Option(url, url));
+    choice.hidden = choice.length < 2;
     if (qualityImage?.url === image.url) { qualityImage = image; return; }
     qualityGeneration++; qualityImage = image; variants = []; quality.replaceChildren(); quality.hidden = true; qualityStatus.textContent = ''; previewStatus.textContent = '';
     qualityPanel.hidden = !MediaCore.isVideoRecord(image); inspect.disabled = false;
@@ -366,6 +496,6 @@
   library.addEventListener('click', () => { state.libraryScope = 'all'; if (els.libraryScope) els.libraryScope.value = 'all'; switchView('library'); });
   document.querySelector('#linkImportResults').after(library);
   new MutationObserver(translate).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-  globalThis.CollectorWorkflows = { decorate, addRefreshAction, addTaskRefreshAction, refreshSource, collectSource, previewChanged };
+  globalThis.CollectorWorkflows = { matchesQuick, updateOutput, decorate, addRefreshAction, addTaskRefreshAction, refreshSource, collectSource, previewChanged };
   translate();
 })();

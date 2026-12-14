@@ -21,7 +21,7 @@
     const urls = preferDisplay
       ? [image?.displayUrl, image?.url, image?.originalUrl, image?.sourceUrl]
       : [image?.url, ...originals, image?.originalUrl, image?.displayUrl, image?.sourceUrl];
-    return [...new Set([...urls, ...(Array.isArray(image?.candidateUrls) ? image.candidateUrls : [])]
+    return [...new Set([image?.preferredUrl, ...urls, ...(Array.isArray(image?.candidateUrls) ? image.candidateUrls : [])]
       .map(normalizeMediaUrl).filter(Boolean))];
   }
 
@@ -112,7 +112,7 @@
   // Persist only media metadata; cache blobs and transient DOM/runtime state stay out.
   function downloadDescriptor(image = {}) {
     const result = {};
-    const fields = ['url', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId', 'youtubeId', 'youtubeItag', 'contentHash'];
+    const fields = ['url', 'preferredUrl', 'displayUrl', 'originalUrl', 'sourceUrl', 'frameUrl', 'pageUrl', 'pageTitle', 'pageName', 'name', 'alt', 'format', 'mime', 'contentType', 'source', 'sourceElement', 'kind', 'platform', 'sniffKind', 'sniffPlatform', 'posterUrl', 'pageIndex', 'width', 'height', 'size', 'videoMedia', 'videoSniffed', 'original', 'tabId', 'youtubeId', 'youtubeItag', 'contentHash'];
     for (const field of fields) if (['string', 'number', 'boolean'].includes(typeof image[field])) result[field] = image[field];
     for (const field of ['offlineRestored', 'cacheState']) if (image[field] !== undefined) result[field] = image[field];
     if (Number(image.requestedVideoHeight) > 0) result.requestedVideoHeight = Math.min(4320, Math.round(Number(image.requestedVideoHeight)));
@@ -163,7 +163,16 @@
     return eligible.sort((a, b) => (Number(b.height) || 0) - (Number(a.height) || 0) || (Number(b.bandwidth || b.bitrate) || 0) - (Number(a.bandwidth || a.bitrate) || 0))[0] || null;
   }
 
-  const api = Object.freeze({ chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
+  function failureReason(code) {
+    const value = String(code || '').toLowerCase();
+    if (value === 'http-401' || value === 'server_unauthorized') return 'login';
+    if (value === 'http-403' || value === 'server_forbidden') return 'access';
+    if (['http-404', 'http-410', 'expired'].includes(value)) return 'expired';
+    if (value === 'http-429') return 'rate';
+    if (/^(network|timeout|http-5|server_down)/.test(value)) return 'network';
+    return 'other';
+  }
+  const api = Object.freeze({ failureReason, chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaCore = api;
 })(globalThis);

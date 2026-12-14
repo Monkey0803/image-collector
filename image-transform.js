@@ -42,7 +42,7 @@
     try {
       if (bitmap.width * bitmap.height > 64 * 1024 * 1024) throw new Error('Image pixel limit exceeded');
       const size = dimensions(bitmap.width, bitmap.height, settings.imageMaxEdge);
-      const outputMime = ['png', 'jpeg', 'webp'].includes(settings.imageFormat) ? `image/${settings.imageFormat}` : ['image/png', 'image/jpeg', 'image/webp'].includes(mime) ? mime : 'image/png';
+      const outputMime = targetMime(mime, settings);
       const canvas = new global.OffscreenCanvas(size.width, size.height);
       const context = canvas.getContext('2d');
       if (outputMime === 'image/jpeg') { context.fillStyle = '#ffffff'; context.fillRect(0, 0, size.width, size.height); }
@@ -52,7 +52,11 @@
       return { ...source, data: new Uint8Array(await blob.arrayBuffer()), contentType: blob.type, converted: true, ...size };
     } finally { bitmap.close(); }
   }
-  const api = { dimensions, animated, convert };
+  function targetMime(mime, settings) {
+    return ['png', 'jpeg', 'webp'].includes(settings.imageFormat) ? 'image/' + settings.imageFormat
+      : ['image/png', 'image/jpeg', 'image/webp'].includes(mime) ? mime : 'image/png';
+  }
+  const api = { targetMime, dimensions, animated, convert };
   global.ImageTransform = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof self === 'undefined' ? globalThis : self);

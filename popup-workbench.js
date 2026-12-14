@@ -129,7 +129,9 @@ function updateWorkbench() {
   gridControls.forEach((select) => { select.value = WorkbenchCore.normalizeGridSize(state.gridSize); });
   const library = state.view === 'library';
   const hasTasks = Boolean(state.hasSubmittedDownload || state.taskRecords.length);
-  workbenchBar.update(currentDownloadScope(), language, state.downloadFormat || 'files', Boolean(state.downloadSubmitting), hasTasks);
+  const scope = currentDownloadScope();
+  workbenchBar.update(scope, language, state.downloadFormat || 'files', Boolean(state.downloadSubmitting), hasTasks);
+  globalThis.CollectorWorkflows?.updateOutput(scope);
   document.querySelector('#workbenchDownload').hidden = !['page', 'library'].includes(state.view);
   document.querySelector('#workbenchDownload').setAttribute('aria-label', t('downloadOptions'));
   document.querySelector('#workbenchDownloadSettingsLabel').textContent = WorkbenchUI.label(language, 'downloadSettings');

@@ -58,8 +58,9 @@ async function verifyLibrarySafety({ page, output, fixtureBase }) {
     await page.waitForFunction(() => !document.querySelector('#batchActionModal').hidden && document.activeElement.id === 'batchActionCancel');
     if (cancel === 'Escape') await page.keyboard.press('Escape');
     else await page.locator('#batchActionCancel').click();
-    await page.waitForFunction(() => document.querySelector('#batchActionModal').hidden && document.activeElement.id === 'purgeAllTrash');
+    await page.waitForFunction(() => document.querySelector('#batchActionModal').hidden && document.activeElement === document.querySelector('#trashPanel > summary'));
     assert.equal(await page.locator('#trashList .history-item').count(), remaining);
+    await page.locator('#trashPanel > summary').click();
   }
   if (!await page.locator('#trashPanel').evaluate((node) => node.open)) await page.locator('#trashPanel > summary').click();
   await page.screenshot({ path: path.join(output, 'p1-recycle-bin.png') });

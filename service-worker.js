@@ -111,6 +111,22 @@ async function getLanguage() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === 'previewOutputPaths') {
+    if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
+    const settings = MediaCore.downloadOptions(message.settings);
+    const used = new Set();
+    const names = message.images.slice(0, 3).map((image) => {
+      const mime = image.mime || 'image/' + formatFor(image);
+      const converted = !MediaCore.isVideoRecord(image) && !['gif', 'apng'].includes(image.format) &&
+        Boolean(settings.imageMaxEdge || settings.imageFormat && settings.imageFormat !== 'original');
+      const size = converted && image.width > 0 && image.height > 0 ? ImageTransform.dimensions(image.width, image.height, settings.imageMaxEdge) : {};
+      const contentType = converted ? ImageTransform.targetMime(mime, settings) : image.mime || '';
+      const name = outputName(image, { converted, ...size, contentType }, message.zip ? { ...settings, dateFolder: false } : settings);
+      return message.zip ? uniqueName(zipPath(image, name, settings.zipLayout, settings, contentType), used) : name;
+    });
+    sendResponse(names);
+    return false;
+  }
   if (message.type === 'inspectVideoVariants') {
     if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
     const media = message.image || {};
