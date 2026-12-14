@@ -260,6 +260,7 @@ async function verifyPublicSamples({ page, context, output }) {
   const report = [];
   await page.evaluate(() => switchView('tasks'));
   for (const url of samples) {
+    if (process.env.COLLECTOR_QA_FOCUS === 'social' && url.includes('youtube.com')) continue;
     const tab = await context.newPage();
     const row = { url };
     try {
@@ -276,30 +277,37 @@ async function verifyPublicSamples({ page, context, output }) {
         if (!same || id && YouTubeCore.videoId(target.url) !== id) throw new Error('Navigation changed');
         const result = await scanOneTab(target, state.scanId, true, 0);
         const videos = result.images.filter(isVideoResult);
-        return { candidates: result.images.length, videos: videos.length, youtube: videos.some((item) => item.youtubeId === id && id) };
+        const isPhoto = url.includes('instagram.com/p/');
+        const isReel = url.includes('/reel/');
+        const sample = isPhoto ? result.images.filter((image) => !isVideoResult(image) && MediaCore.isInstagramCdnUrl(image.url))
+          .sort((a,b) => b.width * b.height - a.width * a.height)[0] :
+          isReel ? videos.find((video) => video.quality === 12000) : null;
+        if (sample) openPreviewFromList(sample);
+        return { sample: sample ? isPhoto ? 'photo' : 'reel' : '', candidates: result.images.length, videos: videos.length, youtube: videos.some((item) => item.youtubeId === id && id) };
       }, url));
-      if (row.youtube) {
-        await page.evaluate(async (url) => {
+      if (row.youtube || row.sample) {
+        if (row.youtube) await page.evaluate(async (url) => {
           const { videos } = await chrome.runtime.sendMessage({ type: 'resolveYouTubeVideo', pageUrl: url });
           const video = videos?.at(-1);
           if (!video) throw new Error('No complete variant');
           openPreviewFromList(video);
         }, url);
-        await page.waitForFunction(() => els.previewVideo.videoWidth > 0 && els.previewVideo.readyState >= 2, null, { timeout: 90000 });
+        await page.waitForFunction((photo) => photo ? els.previewImage.naturalWidth > 0 :
+          els.previewVideo.videoWidth > 0 && els.previewVideo.readyState >= 2, row.sample === 'photo', { timeout: 90000 });
         row.preview = true;
         const terminal = () => waitForBrowser(page, async () => {
           const task = await ImageCollectorDB.getDownload(state.downloadJobId);
           return ['completed', 'failed'].includes(task?.status) ? task : null;
         }, null, { timeout: 120000 });
         // Require an explicit resolution to exercise a fresh network read even after preview.
-        await page.evaluate(() => { state.preview.requestedVideoHeight = state.preview.height; });
+        if (row.youtube) await page.evaluate(() => { state.preview.requestedVideoHeight = state.preview.height; });
         let record;
         try {
-          await context.setOffline(true);
+          if (row.youtube) await context.setOffline(true);
           await page.locator('#previewDownload').click();
           record = await terminal();
         } finally { await context.setOffline(false); }
-        row.offline = record.status;
+        if (row.youtube) row.offline = record.status;
         if (record.status === 'failed') {
           await page.evaluate(async (id) => retryTask(await ImageCollectorDB.getDownload(id)), record.id);
           record = await terminal();
@@ -309,7 +317,7 @@ async function verifyPublicSamples({ page, context, output }) {
         if (record.status === 'completed') {
           const file = await page.evaluate(async (id) => (await chrome.downloads.search({ id }))[0].filename, record.browserDownloads[0].id);
           const { execFileSync } = require('node:child_process');
-          execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-']);
+          execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-map', '0:v:0', ...(row.sample === 'photo' ? [] : ['-map', '0:a:0']), '-f', 'null', '-']);
           row.decoded = true;
           row.size = fs.statSync(file).size;
         }

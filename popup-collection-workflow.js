@@ -12,7 +12,7 @@
       outputHint: '取消勾选可强制重新下载。格式与尺寸只处理静态图，动图及视频保留原文件。视频无匹配清晰度时明确失败。',
       saved: '此前已下载', refreshing: '正在重新采集来源…', refreshed: '已刷新来源地址，可再次下载。', noMatch: '无法唯一匹配原素材，原记录已保留。可打开来源重新选择。', noSource: '没有可用的 HTTP(S) 来源页面。',
       failed: '操作失败，请重试。', selectFirst: '请先选择素材。', collecting: '正在采集 {current}/{total}…', pending: '等待采集', success: '已采集 {count} 项素材', partial: '采集到 {count} 项，页面结果可能不完整；可重试。',
-      batchDone: '成功 {success}，失败 {failed}，重复 {duplicates}，无效链接 {invalid}。', invalid: '无效链接', empty: '请输入有效 HTTP(S) 链接，每批最多 500 个。', stopped: '已停止，保留已采集结果。',
+      batchDone: '成功 {success}，失败 {failed}，重复 {duplicates}，无效链接 {invalid}。', invalid: '无效链接', invalidRow: '无效输入 {index}', empty: '请输入有效 HTTP(S) 链接，每批最多 500 个。', stopped: '已停止，保留已采集结果。',
       files: '下载文件', zip: '下载 ZIP', library: '查看素材库', working: '处理中…', preferenceFailed: '下载偏好保存失败，请重试。', openSource: '打开来源', inspectQuality: '读取可用清晰度', chooseQuality: '下载清晰度', unknownSize: '大小未知', estimated: '约', qualitySelected: '已选择 {height}p，下载时重新解析来源。', noQuality: '没有可选择的清晰度，保留原文件下载。'
     },
     en: {
@@ -25,7 +25,7 @@
       outputHint: 'Uncheck to force another download. Conversion and resizing apply to static images; animations and videos keep their original file. Unavailable video quality fails explicitly.',
       saved: 'Previously downloaded', refreshing: 'Collecting the source again…', refreshed: 'Source URL refreshed. Ready to download again.', noMatch: 'Could not uniquely match the original asset. The record was preserved. Open its source to select again.', noSource: 'No usable HTTP(S) source page.',
       failed: 'Operation failed. Please retry.', selectFirst: 'Select assets first.', collecting: 'Collecting {current}/{total}…', pending: 'Waiting', success: 'Collected {count} asset(s)', partial: 'Collected {count} asset(s); the page may be incomplete. Retry is available.',
-      batchDone: 'Succeeded {success}, failed {failed}, duplicates {duplicates}, invalid URLs {invalid}.', invalid: 'Invalid URL', empty: 'Enter valid HTTP(S) URLs, up to 500 per batch.', stopped: 'Stopped. Collected results were preserved.',
+      batchDone: 'Succeeded {success}, failed {failed}, duplicates {duplicates}, invalid URLs {invalid}.', invalid: 'Invalid URL', invalidRow: 'Invalid entry {index}', empty: 'Enter valid HTTP(S) URLs, up to 500 per batch.', stopped: 'Stopped. Collected results were preserved.',
       files: 'Download files', zip: 'Download ZIP', library: 'View library', working: 'Working…', preferenceFailed: 'Could not save download preferences. Retry.', openSource: 'Open source', inspectQuality: 'Load available qualities', chooseQuality: 'Download quality', unknownSize: 'Size unknown', estimated: 'Approx.', qualitySelected: 'Selected {height}p. The source will be resolved again when downloading.', noQuality: 'No selectable resolution. Original download remains available.'
     }
   };
@@ -33,6 +33,7 @@
   let history = []; let savedKeys = new Set(); let collecting = false; let stopped = false;
   const controls = { skipDownloaded: document.querySelector('#skipDownloaded'), imageFormat: document.querySelector('#imageOutputFormat'), imageMaxEdge: document.querySelector('#imageMaxEdge'), videoMaxHeight: document.querySelector('#videoMaxHeight') };
   state.outputPreferences = { skipDownloaded: false, imageFormat: 'original', imageMaxEdge: 0, videoMaxHeight: 0 };
+  let preferencesChanged = false;
   function updatePreferences() {
     for (const [key, control] of Object.entries(controls)) control.type === 'checkbox' ? control.checked = Boolean(state.outputPreferences[key]) : control.value = String(state.outputPreferences[key]);
   }
@@ -204,6 +205,7 @@
     if (!await saveRuleConfiguration(patch, { host: settings, local: { outputPreferences }, retry: () => applyProfile(item) })) return;
     for (const key of outputKeys) els[key][els[key].type === 'checkbox' ? 'checked' : 'value'] = state[key];
     state.downloadFormat = item.mode === 'zip' ? 'zip' : 'files';
+    preferencesChanged = true;
     state.outputPreferences = outputPreferences;
     updatePreferences(); refreshBadges(); updateWorkbench();
     showToast(text('applied'), { kind: 'success' });
@@ -225,10 +227,14 @@
     if (document.querySelector('#batchRecords').open) void showRecords().catch(() => showToast(text('failed')));
   }
   chrome.storage.local.get({ outputPreferences: null }).then(({ outputPreferences }) => {
-    if (outputPreferences) state.outputPreferences = { ...state.outputPreferences, ...MediaCore.downloadOptions(outputPreferences) };
+    if (outputPreferences && !preferencesChanged) {
+      const options = MediaCore.downloadOptions(outputPreferences);
+      for (const key of Object.keys(controls)) if (options[key] !== undefined) state.outputPreferences[key] = options[key];
+    }
     updatePreferences(); void refreshHistory().catch(() => {});
   }).catch(() => {});
   for (const [key, control] of Object.entries(controls)) control.addEventListener('change', async () => {
+    preferencesChanged = true;
     const value = control.type === 'checkbox' ? control.checked : key === 'imageFormat' ? control.value : Number(control.value);
     state.outputPreferences = { ...state.outputPreferences, [key]: value };
     refreshBadges();
@@ -435,7 +441,7 @@
   function renderRows() {
     results.replaceChildren();
     if (!current) return;
-    const rows = [...current.invalid.map((url) => ({ url, state: 'invalid' })), ...current.rows]
+    const rows = [...current.invalid.map((index) => ({ url: text('invalidRow', { index }), state: 'invalid' })), ...current.rows]
       .filter((row) => filter.value === 'all' || row.state === filter.value);
     for (const row of rows.slice(0, visibleLimit)) {
       const detail = row.error || text(({ success: 'success', invalid: 'invalid', running: 'working', pending: 'pending' })[row.state] || 'failed', { count: row.images?.length });
@@ -466,7 +472,7 @@
   async function showBatch(id, navigate = false) {
     if (collecting) return;
     const saved = await ImageCollectorDB.getBatch(id);
-    if (collecting || !saved) return;
+    if (collecting || !saved || !navigate && current) return;
     current = saved; stopped = false; filter.value = 'all'; visibleLimit = 50;
     renderBatch();
     if (navigate) {

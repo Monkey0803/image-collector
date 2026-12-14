@@ -77,7 +77,9 @@
   function createBatch(input, id, now = Date.now()) {
     const { items, duplicates, invalid } = parseLinks(input);
     const rows = items.map((item) => ({ ...item, state: 'pending', images: [] }));
-    return { id, createdAt: now, updatedAt: now, rows, total: rows.length, duplicates, invalid, processed: 0, failed: 0, found: 0 };
+    // Rejected input may contain credentials. Persist positions, never rejected strings.
+    const positions = invalid.map((_, index) => index + 1);
+    return { id, createdAt: now, updatedAt: now, rows, total: rows.length, duplicates, invalid: positions, processed: 0, failed: 0, found: 0 };
   }
   function batchQueue(rows, mode, index) {
     return rows.filter((row, i) => mode === 'one' ? i === index && row.state === 'failed'
@@ -89,11 +91,17 @@
     return { failed, processed, found: rows.reduce((count, row) => count + row.images.length, 0) };
   }
   function batchAssets(rows) {
-    const assets = new Map();
+    const seen = new Set();
+    const assets = [];
     for (const row of rows) if (row.state === 'success') {
-      for (const image of row.images) if (!assets.has(image.url)) assets.set(image.url, image);
+      for (const image of row.images) {
+        const keys = downloadIdentities(image);
+        if (keys.some((key) => seen.has(key))) continue;
+        keys.forEach((key) => seen.add(key));
+        assets.push(image);
+      }
     }
-    return [...assets.values()];
+    return assets;
   }
   const api = { createBatch, batchQueue, batchStats, batchAssets, mediaLink, identities, downloadIdentities, downloadIndex, partitionDownloads, matchFresh, parseLinks, outputKey };
   global.CollectionWorkflow = api;

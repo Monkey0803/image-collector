@@ -147,3 +147,25 @@ test('v8 upgrade, 500 links, interruption, retry scope and deletion preserve lib
   assert.equal((await db.getImage(url)).favorite, true);
   assert.equal((await db.getImage(url)).tags[0], 'legacy');
 });
+
+test('a synchronous quota failure rolls back the link result and its entire image set', async () => {
+  const workflow = require('../collection-workflow');
+  const batch = workflow.createBatch('https://example.com/page', 'quota');
+  const db = database();
+  await db.createBatch(batch);
+  Object.assign(batch.rows[0], { state: 'success', images: [{url}, {url: url + '?second'}] });
+  Object.assign(batch, workflow.batchStats(batch.rows));
+  const original = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, ...args) {
+    if (this.name === 'images' && value.url.endsWith('?second')) throw new Error('Quota exceeded');
+    return original.call(this, value, ...args);
+  };
+  try { await assert.rejects(db.saveBatchResult(batch, 0)); }
+  finally { IDBObjectStore.prototype.put = original; }
+  const saved = await db.getBatch(batch.id);
+  assert.equal(saved.processed, 0);
+  assert.equal(saved.rows[0].state, 'pending');
+  assert.equal((await db.listImages()).length, 0);
+  await db.saveBatchResult(batch, 0);
+  assert.equal((await db.listImages()).length, 2);
+});

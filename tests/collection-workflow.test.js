@@ -55,3 +55,13 @@ test('page hash routes stay distinct while media fragments do not duplicate a fi
   assert.equal(result.items[0].url, 'https://example.com/#/post/1');
   assert.equal(result.items[1].url, 'https://example.com/#/post/2');
 });
+
+test('saved batches exclude rejected secrets and combine only successful distinct outputs', () => {
+  const batch = workflow.createBatch('https://user:secret@example.com/ https://example.com/a.jpg', 'example');
+  assert.equal(batch.invalid.length, 1);
+  assert.ok(!JSON.stringify(batch).includes('secret'));
+  const first = { url: 'https://example.com/a.jpg', contentHash: 'a' };
+  const same = { url: 'https://example.com/b.jpg', contentHash: 'a' };
+  const other = { url: 'https://example.com/c.jpg', contentHash: 'b' };
+  assert.deepEqual(workflow.batchAssets([{state: 'success',images: [first, same]}, {state: 'failed',images: [other]}]), [first]);
+});

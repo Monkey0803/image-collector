@@ -91,7 +91,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
       assert.deepEqual(errors, []);
       return;
     }
-    if (process.env.COLLECTOR_QA_FOCUS === 'public') {
+    if (['public', 'social'].includes(process.env.COLLECTOR_QA_FOCUS)) {
       await verifyPublicSamples({ page, context, output });
       return;
     }

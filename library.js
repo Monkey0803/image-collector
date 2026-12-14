@@ -347,8 +347,10 @@
     const db = await openDatabase();
     const tx = db.transaction([BATCH_STORE, RESULT_STORE], 'readwrite');
     const { rows, ...header } = batch;
-    tx.objectStore(BATCH_STORE).add({ ...header, total: rows.length });
-    rows.forEach((row, index) => tx.objectStore(RESULT_STORE).add(row, [batch.id, index]));
+    try {
+      tx.objectStore(BATCH_STORE).add({ ...header, total: rows.length });
+      rows.forEach((row, index) => tx.objectStore(RESULT_STORE).add(row, [batch.id, index]));
+    } catch (error) { tx.abort(); throw error; }
     await transactionDone(tx);
   }
 
@@ -358,7 +360,7 @@
     return records.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  function batchRange(id) { return global.IDBKeyRange.bound([id, 0], [id, 499]); }
+  function batchRange(id) { return global.IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]); }
 
   async function getBatch(id) {
     const db = await openDatabase();
@@ -395,8 +397,10 @@
     const transaction = db.transaction(stores, 'readwrite');
     if (checkpoint) {
       const { header, row, index } = checkpoint;
-      transaction.objectStore(BATCH_STORE).put(header);
-      transaction.objectStore(RESULT_STORE).put(row, [header.id, index]);
+      try {
+        transaction.objectStore(BATCH_STORE).put(header);
+        transaction.objectStore(RESULT_STORE).put(row, [header.id, index]);
+      } catch (error) { transaction.abort(); throw error; }
     }
     const store = transaction.objectStore(IMAGE_STORE);
     const records = new Array(incoming.length);
@@ -411,6 +415,7 @@
           store.put(record);
           resolve();
         } catch (error) {
+          transaction.abort();
           reject(error);
         }
       };
