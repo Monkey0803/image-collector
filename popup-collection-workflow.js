@@ -5,7 +5,7 @@
     zh: {
       editSite: '调整当前站点规则', previewSite: '预览当前页匹配结果', mismatch: '请填写与当前网页匹配的域名和有效选择器。', hits: '匹配到 {count} 项素材。{sample}', continueScan: '{reason}，继续扫描', limit: '达到本次扫描上限', budget: '扫描时间或滚动次数已达上限', unavailable: '部分页面未能读取',
       separate: '独立音轨', muxed: '内嵌音轨', none: '无独立音轨', unknown: '音轨未知', codecUnknown: '编码未知', refreshRetry: '刷新并重试视频', originalQuick: '原图', largeQuick: '长边 ≥ 1920', animatedQuick: '动图', unsavedQuick: '未下载', reason: '失败原因', login: '需登录', access: '访问受限', expired: '链接失效', rate: '请求过多', network: '网络异常', other: '其他',
-      profiles: '下载方案', apply: '应用', saveProfile: '保存为新方案', rename: '重命名', remove: '删除', noProfile: '尚未保存方案', profileName: '请输入唯一的方案名称', deleteProfile: '删除下载方案“{name}”？当前设置会保留。', applied: '已应用下载方案', estimate: '共 {count} 项，预计跳过 {skip} · 静态图 {format} · 已知源文件 {size}', paths: '预计路径（最多 3 项，重名由浏览器处理）', quick: '快捷筛选', candidate: '预览与下载地址',
+      profiles: '下载方案', apply: '应用', saveProfile: '保存为新方案', rename: '重命名', remove: '删除', noProfile: '尚未保存方案', profileName: '请输入唯一的方案名称', deleteProfile: '删除下载方案“{name}”？当前设置会保留。', applied: '已应用下载方案', estimate: '共 {count} 项，预计跳过 {skip} · 静态图 {format} · 已知源文件 {size}', paths: '预计路径（最多 3 项，重名由浏览器处理）', quick: '快捷筛选', videoSource: '视频来源 {index}', candidate: '预览与下载地址',
       refreshFailures: '刷新失败项来源', resume: '继续采集', retryOne: '重试此项', more: '加载更多', clearFilter: '显示全部', all: '全部', ok: '成功', errors: '失败', queued: '未执行', copyFailures: '复制失败链接', downloadBatch: '下载全部成功素材', records: '采集记录', noRecords: '粘贴链接采集后可在这里继续。', openBatch: '查看批次', removeBatch: '删除记录', removeConfirm: '删除此批采集进度和结果记录？已入库素材会保留。', busy: '其他窗口正在处理该批次。', pausing: '当前链接处理完成后暂停。', progress: '已处理 {processed}/{total}，成功 {success}，失败 {failed}，发现 {found} 项素材，重复 {duplicates}，无效链接 {invalid}。',
       linkImport: '批量链接采集', links: '每行一个页面或媒体链接（最多 500 个）', collect: '开始采集', retry: '重试失败项', stop: '暂停',
       refreshSelected: '刷新选中素材来源', refreshSource: '刷新来源地址', skipDownloaded: '跳过此前已下载的素材', imageFormat: '静态图片格式', original: '原文件', maxEdge: '图片最长边', unlimited: '不限', videoQuality: '视频清晰度上限', highest: '最高可用',
@@ -18,7 +18,7 @@
     en: {
       editSite: 'Edit rules for this site', previewSite: 'Preview matches on this page', mismatch: 'Enter a valid selector and a host matching the current page.', hits: '{count} matching assets. {sample}', continueScan: '{reason}. Continue scanning', limit: 'Scan limit reached', budget: 'Time or scroll limit reached', unavailable: 'Some pages could not be read',
       separate: 'Separate audio', muxed: 'Embedded audio', none: 'No separate audio', unknown: 'Audio unknown', codecUnknown: 'Codec unknown', refreshRetry: 'Refresh and retry video', originalQuick: 'Original', largeQuick: 'Long edge ≥ 1920', animatedQuick: 'Animated', unsavedQuick: 'Not downloaded', reason: 'Failure reason', login: 'Sign in', access: 'Restricted', expired: 'Link unavailable', rate: 'Rate limit', network: 'Network', other: 'Other',
-      profiles: 'Download profiles', apply: 'Apply', saveProfile: 'Save new profile', rename: 'Rename', remove: 'Delete', noProfile: 'No saved profiles', profileName: 'Enter a unique profile name', deleteProfile: 'Delete “{name}”? Current settings will be kept.', applied: 'Profile applied', estimate: '{count} items, estimated skips {skip} · Still images {format} · Known source size {size}', paths: 'Estimated paths (up to 3, browser resolves conflicts)', quick: 'Quick filters', candidate: 'Preview and download URL',
+      profiles: 'Download profiles', apply: 'Apply', saveProfile: 'Save new profile', rename: 'Rename', remove: 'Delete', noProfile: 'No saved profiles', profileName: 'Enter a unique profile name', deleteProfile: 'Delete “{name}”? Current settings will be kept.', applied: 'Profile applied', estimate: '{count} items, estimated skips {skip} · Still images {format} · Known source size {size}', paths: 'Estimated paths (up to 3, browser resolves conflicts)', quick: 'Quick filters', videoSource: 'Video source {index}', candidate: 'Preview and download URL',
       refreshFailures: 'Refresh failed sources', resume: 'Continue', retryOne: 'Retry this link', more: 'Load more', clearFilter: 'Show all', all: 'All', ok: 'Succeeded', errors: 'Failed', queued: 'Pending', copyFailures: 'Copy failed URLs', downloadBatch: 'Download successful results', records: 'Collection history', noRecords: 'Collect links to resume a batch here.', openBatch: 'View batch', removeBatch: 'Delete record', removeConfirm: 'Delete this batch and its progress? Library assets will be kept.', busy: 'Another window is processing this batch.', pausing: 'Pausing after this link.', progress: 'Processed {processed}/{total}. Succeeded {success}, failed {failed}, assets {found}, duplicates {duplicates}, invalid URLs {invalid}.',
       linkImport: 'Collect pasted links', links: 'One page or media URL per line (up to 500)', collect: 'Start collecting', retry: 'Retry failed links', stop: 'Pause',
       refreshSelected: 'Refresh selected sources', refreshSource: 'Refresh source URL', skipDownloaded: 'Skip previously saved assets', imageFormat: 'Static image format', original: 'Original file', maxEdge: 'Image longest edge', unlimited: 'Unlimited', videoQuality: 'Video resolution limit', highest: 'Highest available',
@@ -354,6 +354,14 @@
   choice.addEventListener('change', () => {
     const image = state.preview;
     if (!image) return;
+    if (isVideoResult(image)) {
+      delete image.requestedVideoHeight;
+      qualityGeneration++;
+      variants = [];
+      quality.hidden = true;
+      qualityStatus.textContent = '';
+      inspect.disabled = false;
+    }
     image.preferredUrl = choice.value;
     loadPreviewWithFallback(image);
   });
@@ -362,6 +370,14 @@
     choice.setAttribute('aria-label', text('candidate'));
     choice.replaceChildren();
     if (!isVideoResult(image)) for (const url of previewCandidates(image)) choice.add(new Option(url, url));
+    if (isVideoResult(image) && !image.youtubeId && image.sniffKind === 'direct') {
+      const urls = new Set([image.url, ...(image.candidateUrls || [])]);
+      for (const url of urls) {
+        if (!/\.mp4(?:[?#]|$)/i.test(url) || MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) continue;
+        choice.add(new Option(text('videoSource', { index: choice.length + 1 }), url));
+      }
+      if (urls.has(image.preferredUrl)) choice.value = image.preferredUrl;
+    }
     choice.hidden = choice.length < 2;
     if (qualityImage?.url === image.url) { qualityImage = image; return; }
     qualityGeneration++; qualityImage = image; variants = []; quality.replaceChildren(); quality.hidden = true; qualityStatus.textContent = ''; previewStatus.textContent = '';

@@ -259,7 +259,9 @@ async function verifyPublicSamples({ page, context, output }) {
   ];
   const report = [];
   await page.evaluate(() => switchView('tasks'));
+  const alternate = process.env.COLLECTOR_QA_FOCUS === 'facebook-alternate';
   for (const url of samples) {
+    if (alternate && !url.includes('facebook.com')) continue;
     if (process.env.COLLECTOR_QA_FOCUS === 'social' && url.includes('youtube.com')) continue;
     const tab = await context.newPage();
     const row = { url };
@@ -285,6 +287,11 @@ async function verifyPublicSamples({ page, context, output }) {
         if (sample) openPreviewFromList(sample);
         return { sample: sample ? isPhoto ? 'photo' : 'reel' : '', candidates: result.images.length, videos: videos.length, youtube: videos.some((item) => item.youtubeId === id && id) };
       }, url));
+      if (alternate && row.sample) {
+        await page.evaluate(() => { document.querySelector('#previewDetails').closest('details').open = true; });
+        await page.locator('#previewCandidateChoice').selectOption({ index: 1 });
+        row.alternate = true;
+      }
       if (row.youtube || row.sample) {
         if (row.youtube) await page.evaluate(async (url) => {
           const { videos } = await chrome.runtime.sendMessage({ type: 'resolveYouTubeVideo', pageUrl: url });

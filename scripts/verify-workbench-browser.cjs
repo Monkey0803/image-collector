@@ -91,7 +91,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
       assert.deepEqual(errors, []);
       return;
     }
-    if (['public', 'social'].includes(process.env.COLLECTOR_QA_FOCUS)) {
+    if (['public', 'social', 'facebook-alternate'].includes(process.env.COLLECTOR_QA_FOCUS)) {
       await verifyPublicSamples({ page, context, output });
       return;
     }
@@ -400,6 +400,14 @@ async function verifyIncrementalScan({ page, source, output }) {
   const candidate = page.locator('#previewCandidateChoice');
   await candidate.selectOption({ index: 1 });
   await page.waitForFunction(() => els.previewImage.src === state.preview.preferredUrl);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const url = new URL('/source.mp4', state.images[0].url).href;
+    openPreviewFromList({ url, format: 'mp4', sniffKind: 'direct', videoMedia: true, candidateUrls: [url, url + '?second', url + '?label=audio'] });
+  });
+  assert.equal(await candidate.locator('option').count(), 2);
+  await candidate.selectOption({ index: 1 });
+  await page.waitForFunction(() => state.preview.preferredUrl.endsWith('?second') && els.previewVideo.src === state.preview.preferredUrl);
   await page.keyboard.press('Escape');
   await page.locator('#editActiveSite').click();
   await page.locator('#adapterSelector').fill('.post');
