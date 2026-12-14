@@ -47,16 +47,20 @@ async function verifyLibrarySafety({ page, output, fixtureBase }) {
   await page.waitForFunction(() => document.querySelectorAll('#trashList .history-item').length === 50);
   await page.locator('#trashList > button').click();
   await page.waitForFunction(() => document.querySelectorAll('#trashList .history-item').length >= 52);
+  const remaining = await page.locator("#trashList .history-item").count() - 1;
   const last = page.locator('#trashList .history-item').last();
   await last.locator('button').first().click();
-  await page.waitForFunction(() => document.querySelector('#trashList .history-item button')?.disabled === false);
+  await page.waitForFunction((count) => document.querySelector('#trashPanel').getAttribute('aria-busy') === 'false' && document.querySelectorAll('#trashList .history-item').length === count, remaining);
   await page.evaluate(() => { state.language = 'en'; applyLanguage(); });
   await page.waitForFunction(() => document.querySelector('#purgeAllTrash').textContent === 'Empty permanently');
-  await page.locator('#purgeAllTrash').click();
-  await page.waitForFunction(() => !document.querySelector('#batchActionModal').hidden);
-  assert.equal(await page.locator('#batchActionCancel').evaluate((node) => node === document.activeElement), true);
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.querySelector('#batchActionModal').hidden);
+  for (const cancel of ['Escape', 'button']) {
+    await page.locator('#purgeAllTrash').click();
+    await page.waitForFunction(() => !document.querySelector('#batchActionModal').hidden && document.activeElement.id === 'batchActionCancel');
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else await page.locator('#batchActionCancel').click();
+    await page.waitForFunction(() => document.querySelector('#batchActionModal').hidden && document.activeElement.id === 'purgeAllTrash');
+    assert.equal(await page.locator('#trashList .history-item').count(), remaining);
+  }
   if (!await page.locator('#trashPanel').evaluate((node) => node.open)) await page.locator('#trashPanel > summary').click();
   await page.screenshot({ path: path.join(output, 'p1-recycle-bin.png') });
   await page.evaluate(async () => {

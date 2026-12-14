@@ -39,13 +39,27 @@
     note.textContent = text('backupNote');
     if (document.querySelector('#trashPanel').open) void refreshTrash().catch(() => {});
   }
+  function syncTrashControls() {
+    const panel = document.querySelector('#trashPanel');
+    panel.setAttribute('aria-busy', String(busy));
+    for (const button of panel.querySelectorAll('button')) button.disabled = busy || !trashCount;
+  }
   async function run(button, work) {
     if (busy) return;
-    busy = true; button.disabled = true; button.setAttribute('aria-busy', 'true');
+    const restoreFocus = document.activeElement === button && button.closest('#trashList');
+    busy = true; syncTrashControls(); button.disabled = true; button.setAttribute('aria-busy', 'true');
     status.textContent = text('working');
     try { await work(); }
     catch { status.textContent = text('failed'); showToast(text('failed')); }
-    finally { busy = false; button.disabled = button.id === 'restoreAllTrash' && !trashCount; button.removeAttribute('aria-busy'); }
+    finally {
+      busy = false;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      syncTrashControls();
+      if (restoreFocus && document.activeElement === document.body) {
+        (document.querySelector('#trashList button') || document.querySelector('#trashPanel > summary')).focus();
+      }
+    }
   }
   async function refreshTrash() {
     const generation = ++trashGeneration;
@@ -54,8 +68,6 @@
     trashCount = rows.length;
     const list = document.querySelector('#trashList'); list.replaceChildren();
     document.querySelector('#trashSummary').textContent = text(rows.length ? 'trashCount' : 'empty', { count: rows.length }) + (rows.length ? ' · ' + text('shown', { shown: Math.min(trashLimit, rows.length), total: rows.length }) : '');
-    document.querySelector('#restoreAllTrash').disabled = !rows.length;
-    document.querySelector('#purgeAllTrash').disabled = !rows.length;
     // Keep a large recycle bin usable without constructing thousands of nodes.
     for (const row of rows.slice(0, trashLimit)) {
       const item = document.createElement('div'); item.className = 'history-item';
@@ -64,9 +76,7 @@
       for (const action of ['restore', 'purge']) {
         const button = document.createElement('button'); button.type = 'button'; button.className = action === 'purge' ? 'subtle-button danger' : 'subtle-button'; button.textContent = text(action);
         button.addEventListener('click', () => action === 'restore' ? run(button, async () => {
-          const restoreFocus = document.activeElement === button;
           await ImageCollectorDB.restoreTrash([row.id]); await refresh(); status.textContent = text('restoredTrash', { count: 1 });
-          if (restoreFocus) (list.querySelector('button') || document.querySelector('#trashPanel > summary')).focus();
         }) : purge([row.id]));
         actions.append(button);
       }
@@ -77,6 +87,7 @@
       more.addEventListener('click', async () => { trashLimit += 50; await refreshTrash(); list.querySelectorAll('.history-item')[trashLimit - 50]?.querySelector('button')?.focus(); });
       list.append(more);
     }
+    syncTrashControls();
   }
   async function refresh() { await refreshLibraryData(); await refreshTrash(); await loadStorageStats(); }
   async function purge(ids) {
