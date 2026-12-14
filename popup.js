@@ -4396,7 +4396,7 @@ async function collectPageImages(options = {}) {
           add(photo.url, photo.width, photo.height, 'IMG', '', { ...photo, quality: 12000, original: true, sizeFromElement: !photo.width || !photo.height });
         }
         for (const video of media.videos) {
-          add(video.url, video.width, video.height, 'VIDEO', animatedLabel, {quality:12000,
+          add(video.url, video.width, video.height, 'VIDEO', animatedLabel, {quality:12000, candidateUrls:video.candidateUrls,
             videoMedia:true, videoSniffed:true, sniffKind:'direct',
             sniffPlatform:pageHost.includes('instagram') ? 'instagram' : 'facebook',
             sizeFromElement:!video.width || !video.height});

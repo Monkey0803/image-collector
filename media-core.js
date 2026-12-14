@@ -78,9 +78,15 @@
         url: valid(item.url || item.progressive_url), width: Number(item.width) || 0, height: Number(item.height) || 0,
         hd: item.metadata?.quality === 'HD'
       })).filter((item) => item.url).sort((a, b) => Number(b.hd) - Number(a.hd) || b.width * b.height - a.width * a.height);
-      const legacy = valid(node.browser_native_hd_url || node.browser_native_sd_url);
+      const legacy = valid(node.browser_native_hd_url) || valid(node.browser_native_sd_url);
       const best = variants[0] || (legacy ? {url:legacy,width:0,height:0} : null);
-      if (best) found.set(best.url, {url:best.url,width:best.width,height:best.height});
+      if (best) {
+        const previous = found.get(best.url);
+        const candidateUrls = [...new Set([best.url, ...variants.map((variant) => variant.url),
+          valid(node.browser_native_hd_url), valid(node.browser_native_sd_url), ...(previous?.candidateUrls || [])].filter(Boolean))];
+        found.set(best.url, { url: best.url, width: best.width || previous?.width || 0,
+          height: best.height || previous?.height || 0, candidateUrls: candidateUrls.slice(0, 12) });
+      }
       for (const [key, value] of Object.entries(node)) if (!/^(suggested_users|related_media|recommendations|suggested_posts|related_videos)$/i.test(key) && value && (typeof value === 'object' || typeof value === 'string' && /^[{[]/.test(value))) stack.push(value);
     }
     return { videos: [...found.values()], photos: [...photos.values()] };

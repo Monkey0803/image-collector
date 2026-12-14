@@ -91,6 +91,9 @@ test('embedded Meta payloads choose full progressive files including nested JSON
     {url:'https://scontent-hkg1-1.cdninstagram.com/low.mp4',width:360,height:640},
     {url:'https://scontent-hkg1-1.cdninstagram.com/full.mp4',width:720,height:1280}
   ]}});
+  assert.deepEqual(MediaCore.candidates(result.find((v) => v.url.includes('fbcdn.net'))), [
+    'https://video-hkg1-1.xx.fbcdn.net/full-hd.mp4', 'https://video-hkg1-1.xx.fbcdn.net/full-sd.mp4'
+  ]);
   assert.deepEqual(result.map(x=>x.url).sort(), ['https://scontent-hkg1-1.cdninstagram.com/full.mp4','https://video-hkg1-1.xx.fbcdn.net/full-hd.mp4']);
   assert.deepEqual(MediaCore.extractMetaVideos({video_versions:[{url:'https://evil.example/file.mp4'}]}),[]);
 });

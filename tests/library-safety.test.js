@@ -121,7 +121,13 @@ test('v8 upgrade, 500 links, interruption, retry scope and deletion preserve lib
   const factory = new IDBFactory();
   await new Promise((resolve, reject) => {
     const request = factory.open('image-collector-library', 8);
-    request.onupgradeneeded = () => request.result.createObjectStore('images', { keyPath: 'id' }).put({ id: url, url, tags: ['legacy'], favorite: true });
+    request.onupgradeneeded = () => {
+      const put = (name, value) => request.result.createObjectStore(name, { keyPath: 'id' }).put(value);
+      put('images', { id: url, url, tags: ['legacy'], favorite: true, collectionIds: ['album'] });
+      put('collections', { id: 'album', name: 'Legacy collection' });
+      put('imageCache', { id: url, blob: new Blob(['legacy bytes']) });
+      put('downloads', { id: 'saved', status: 'completed', browserDownloadIds: [42] });
+    };
     request.onsuccess = () => { request.result.close(); resolve(); };
     request.onerror = () => reject(request.error);
   });
@@ -146,6 +152,10 @@ test('v8 upgrade, 500 links, interruption, retry scope and deletion preserve lib
   assert.equal((await db.listBatches()).length, 0);
   assert.equal((await db.getImage(url)).favorite, true);
   assert.equal((await db.getImage(url)).tags[0], 'legacy');
+  assert.equal((await db.getImage(url)).collectionIds[0], 'album');
+  assert.equal((await db.listCollections())[0].name, 'Legacy collection');
+  assert.equal(await (await db.getCachedImage(url)).blob.text(), 'legacy bytes');
+  assert.equal((await db.getDownload('saved')).browserDownloadIds[0], 42);
 });
 
 test('a synchronous quota failure rolls back the link result and its entire image set', async () => {
