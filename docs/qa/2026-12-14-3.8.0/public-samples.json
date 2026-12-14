@@ -1,0 +1,97 @@
+[
+  {
+    "url": "https://weibo.com/tv/show/1034:5370817886748697",
+    "http": 200,
+    "redirected": true
+  },
+  {
+    "url": "https://www.instagram.com/p/DgX8EUzjaaS/",
+    "http": 200,
+    "redirected": false,
+    "sample": "photo",
+    "candidates": 23,
+    "videos": 0,
+    "youtube": false,
+    "preview": true,
+    "download": "completed",
+    "decoded": true,
+    "size": 109475
+  },
+  {
+    "url": "https://www.instagram.com/reel/Dfc1mYxFevS/",
+    "http": 200,
+    "redirected": false,
+    "sample": "reel",
+    "candidates": 12,
+    "videos": 1,
+    "youtube": false,
+    "preview": true,
+    "download": "completed",
+    "decoded": true,
+    "size": 12241227
+  },
+  {
+    "url": "https://x.com/linbai489068/status/2127265152445899221",
+    "error": "page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/linbai489068/status/2127265152445899221"
+  },
+  {
+    "url": "https://x.com/thsottiaux/status/2127630384460668973",
+    "error": "page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/thsottiaux/status/2127630384460668973"
+  },
+  {
+    "url": "https://www.facebook.com/reel/1829357628128416/",
+    "http": 200,
+    "redirected": false,
+    "sample": "reel",
+    "candidates": 6,
+    "videos": 4,
+    "youtube": false,
+    "preview": true,
+    "download": "completed",
+    "error": "FFmpeg AAC decode failed: Input buffer exhausted before END element found",
+    "decoded": false,
+    "size": 11808807
+  },
+  {
+    "url": "https://www.facebook.com/reel/1829357628128416/",
+    "http": 200,
+    "redirected": false,
+    "sample": "reel",
+    "candidates": 6,
+    "videos": 4,
+    "youtube": false,
+    "alternate": true,
+    "preview": true,
+    "download": "completed",
+    "decoded": true,
+    "size": 1037805
+  },
+  {
+    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+    "http": 200,
+    "redirected": false,
+    "candidates": 6,
+    "videos": 3,
+    "youtube": true,
+    "preview": true,
+    "offline": "failed",
+    "retry": "completed",
+    "download": "completed",
+    "decoded": true,
+    "size": 504327
+  },
+  {
+    "url": "https://www.youtube.com/shorts/k5Z7sFwFF7Q",
+    "http": 200,
+    "redirected": false,
+    "candidates": 17,
+    "videos": 4,
+    "youtube": true,
+    "preview": true,
+    "offline": "failed",
+    "retry": "completed",
+    "download": "completed",
+    "decoded": true,
+    "size": 1680846
+  }
+]

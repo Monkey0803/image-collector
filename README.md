@@ -8,6 +8,13 @@
 
 ## 中文
 
+### 3.8.0 使用要点
+
+- 批量链接采集每批最多 500 条。暂停会等当前链接处理完，关闭侧边栏会中断采集。重新打开后进入「任务 → 采集记录」，选择批次并点「继续」。已成功的链接会跳过，失败项可逐条或一起重试，也可复制失败链接、下载本批成功素材。
+- 采集记录在本机保存来源地址，可能包含临时签名。删除记录会清除该批进度，已入库素材保留。首次使用会将 IndexedDB 从 v8 升至 v9，建议升级前先导出离线备份，旧版可能无法直接打开新数据库。
+- 在当前页面快捷筛选原图、大图（长边至少 1920 像素）、动图、视频或未下载素材。长页面连续三轮没有新增素材会停下，可继续扫描。修改当前网站规则后可先预览匹配效果。
+- 下载方案和筛选预设分开保存。选择素材后可查看预计跳过数量、已知源文件大小及前三条路径。浏览器可能对重名文件改名。预览中可切换可用地址或视频规格，失败后可在任务中按原因查找并重试。
+
 Image Collector 是一个基于 Chrome Manifest V3 的开源浏览器扩展。它可以扫描当前网页中的图片，显示图片尺寸和格式，并通过滑块、格式分类和选择操作快速找到需要的图片。
 
 ### 功能
@@ -469,7 +476,7 @@ download_image/
 ├── LICENSE             # MIT 开源许可证
 ├── QA.md               # 发布前 Chrome 验收清单
 ├── SECURITY.md         # 权限和本地数据边界说明
-├── TODO.md             # 3.7.0 已完成任务和后续路线图
+├── TODO.md             # 3.8.0 已完成任务和后续路线图
 ├── README.md           # 中文和英文项目文档
 ├── scripts/
 │   ├── package-extension.sh          # 校验、打包 ZIP 并同步解压目录
@@ -557,6 +564,13 @@ zip -r image-collector-1.0.0.zip \
 
 
 ## English
+
+### Using 3.8.0
+
+- Collect up to 500 URLs per batch. Pause finishes the current link. Closing the panel interrupts collection. Open Tasks → Collection history and continue manually. Successful links are skipped. Retry failed links individually or together, copy failed URLs or download the successful results.
+- Local records can contain signed URLs. Deleting a record clears its progress and keeps library assets. Export an offline backup before upgrading. Older builds may be unable to open the upgraded v9 database.
+- Filter originals, large images (long edge at least 1920 pixels), animations, videos or unsaved items. Long scans stop after three rounds without new results. Continue scanning or preview site rule changes from the workbench.
+- Save download profiles separately from filter presets. Review estimated skips, known source sizes and up to three paths. The browser may rename conflicting files. Switch available sources or video quality in preview and filter failed tasks by cause to retry.
 
 Image Collector is an open-source Chrome extension built with Chrome Manifest V3. It scans images on the current webpage, displays their dimensions and formats, and helps you find and download selected images quickly.
 
@@ -1024,7 +1038,7 @@ download_image/
 ├── LICENSE             # MIT open-source license
 ├── QA.md               # Pre-release Chrome acceptance checklist
 ├── SECURITY.md         # Permission and local-data boundary notes
-├── TODO.md             # 3.7.0 checklist and future roadmap
+├── TODO.md             # 3.8.0 checklist and future roadmap
 ├── README.md           # Chinese and English documentation
 ├── scripts/
 │   ├── package-extension.sh          # Validate, package the ZIP, and sync the unpacked directory

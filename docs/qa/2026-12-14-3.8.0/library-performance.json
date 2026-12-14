@@ -1,0 +1,23 @@
+{
+  "count": 5019,
+  "originalCount": 19,
+  "seedMs": 297.60000014305115,
+  "firstRefreshMs": 50.299999952316284,
+  "cachedRefreshMs": 9.600000143051147,
+  "searchMs": 8.200000047683716,
+  "searchResults": 11,
+  "selectionMs": 2.1000001430511475,
+  "loadMoreMs": 21.200000047683716,
+  "loaded": 240,
+  "sameCardAfterSelect": true,
+  "sameCardAfterLoad": true,
+  "imageReadsBeforeChange": 1,
+  "duplicateCalls": 0,
+  "similarCalls": 0,
+  "zeroAnalysisMs": 20,
+  "cachedAnalysisMs": 0,
+  "cacheIdentity": true,
+  "exactOnly": true,
+  "changedSnapshot": true,
+  "changedTag": true
+}
