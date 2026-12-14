@@ -657,7 +657,10 @@ chrome.tabs?.onActivated?.addListener((activeInfo) => {
   if (interactionReady && state.view === 'page' && state.tabScope === 'current') scanPage();
 });
 chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
-  if (tabId === state.tabId && changeInfo.url) state.pageScopeDirty = true;
+  if (tabId === state.tabId && changeInfo.url) {
+    state.pageScopeDirty = true;
+    if (state.view === 'page' && state.tabScope === 'current' && state.preview && els.batchActionModal.hidden) closePreview();
+  }
   if (changeInfo.status === 'complete' || changeInfo.status === 'loading') refreshTabList().catch(() => {});
   if (tabId === browserTextScaleTabId && changeInfo.status === 'complete') syncBrowserTextScale(tabId).catch(() => {});
   if (interactionReady && tabId === state.tabId && (changeInfo.status === 'complete' || changeInfo.url) && state.view === 'page' && state.tabScope === 'current') scanPage();
@@ -1882,7 +1885,9 @@ async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRec
     const ids = [...new Set(tabs.map((tab) => tab.id).filter((id) => Number.isInteger(id) && id >= 0))];
     const responses = await Promise.all(ids.map((id) => chrome.runtime.sendMessage({ type: 'getSniffedVideos', tabId: id })));
     if (!current()) return;
-    state.sniffedVideos = responses.flatMap((response, index) => (Array.isArray(response?.videos) ? response.videos : []).filter((video) => video.tabId === ids[index]));
+    const pages = new Map(tabs.map((tab) => [tab.id, tab.url]));
+    state.sniffedVideos = responses.flatMap((response, index) => (Array.isArray(response?.videos) ? response.videos : []).filter((video) => video.tabId === ids[index] &&
+      (!video.pageUrl || !pages.get(video.tabId) || video.pageUrl.split('#')[0] === pages.get(video.tabId).split('#')[0])));
   } catch { if (current()) state.sniffedVideos = []; }
   if (!current()) return;
   state.sniffLoading = false;
@@ -2973,6 +2978,9 @@ function failureMessageForUi(failure, record) {
   const code = failure?.code || record?.errorCode || '';
   if (code === 'service-worker-restarted') return t('serviceWorkerRestarted');
   if (code === 'timeout') return t('requestTimeout');
+  const reason = MediaCore.failureReason(code);
+  const hint = { login: 'failureHintLogin', access: 'failureHintAccess', expired: 'failureHintExpired', rate: 'failureHintRate', network: 'failureHintNetwork' }[reason];
+  if (hint) return t(hint);
   return failure?.error || record?.error || t('unknownFailure');
 }
 
@@ -3993,7 +4001,9 @@ async function collectPageImages(options = {}) {
   const adapterIdsFor = (element) => activeAdapters.filter((adapter) => {
     try { return Boolean(element?.matches?.(adapter.selector) || element?.closest?.(adapter.selector)); } catch { return false; }
   }).map((adapter) => adapter.id);
-  const excluded = (element) => matchesAny(element, scanRules.excludeSelectors);
+  const social = /(^|\.)(weibo\.com|weibo\.cn|x\.com|twitter\.com|instagram\.com|facebook\.com)$/.test(pageHost);
+  const excluded = (element) => matchesAny(element, scanRules.excludeSelectors) || (social && !includeSelectors.length &&
+    matchesAny(element, ['[data-testid^="UserAvatar"]', '[data-testid="sidebarColumn"]', '[role="navigation"]', '[data-testid="recommendations"]', '[class~="avatar"]']));
   if (!scanRules.includeIframes && window.self !== window.top) return { images: [], duplicateCount: 0, partial: false };
   const maxCssElements = 2500;
   const maxFingerprints = 400;
@@ -4072,6 +4082,10 @@ async function collectPageImages(options = {}) {
     try {
       const parsed = new URL(url);
       const host = parsed.hostname.toLowerCase();
+      if (/(^|\.)sinaimg\.cn$/.test(host) && !parsed.search && /^\/(?:thumbnail|thumb150|mw\d+|orj\d+|bmiddle|small|square)\/[\w-]+\.(?:jpe?g|png|gif|webp)$/i.test(parsed.pathname)) {
+        parsed.pathname = parsed.pathname.replace(/^\/[^/]+\//, '/large/');
+        return parsed.href;
+      }
       if (!/^pbs\.twimg\.(com|cn)$/.test(host) || !parsed.pathname.startsWith('/media/')) return '';
       const legacySize = /:(small|medium|large|thumb|orig|\d+x\d+)$/i.exec(parsed.pathname);
       if (legacySize) parsed.pathname = parsed.pathname.slice(0, -legacySize[0].length);
@@ -4094,6 +4108,7 @@ async function collectPageImages(options = {}) {
     if (candidateLimit && found.length >= candidateLimit) { skippedCount += 1; return; }
     const url = MediaCore.normalizeMediaUrl(normalizeUrl(rawUrl));
     if (!url || MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) { skippedCount += 1; return; }
+    if (social && !includeSelectors.length && !options.videoMedia && /\/(?:profile_images|default_profile_images|emoji|avatars?)\/|\/(?:blank|spacer|placeholder|transparent)\.(?:gif|png|svg)(?:[?#]|$)/i.test(url)) return;
     const upgradedImage = source !== 'VIDEO' && !options.videoMedia ? platformOriginalUrl(url) : '';
     if (upgradedImage) {
       options = { ...options, original: true, displayUrl: options.displayUrl || url,
@@ -4135,8 +4150,13 @@ async function collectPageImages(options = {}) {
     };
     const existing = seenUrls.get(entry.url);
     if (existing) {
-      existing.adapterIds = [...new Set([...(existing.adapterIds || []), ...(entry.adapterIds || [])])];
-      if (entry.quality > existing.quality) Object.assign(existing, entry);
+      const preferred = entry.quality > existing.quality ? entry : existing;
+      const other = preferred === entry ? existing : entry;
+      const merged = {};
+      for (const key of ['adapterIds', 'candidateUrls', 'originalCandidates']) {
+        merged[key] = [...new Set([...preferred[key], ...other[key]])].slice(0, key === 'adapterIds' ? 30 : 12);
+      }
+      Object.assign(existing, preferred, merged);
       return;
     }
     seenUrls.set(entry.url, entry);
@@ -4326,9 +4346,13 @@ async function collectPageImages(options = {}) {
     for (const script of document.querySelectorAll('script[type="application/json"]')) {
       if (expired()) break;
       const text = script.textContent || '';
-      if (text.length > 4 * 1024 * 1024 || !/video_versions|progressive_urls|browser_native_(?:sd|hd)_url/.test(text)) continue;
+      if (text.length > 4 * 1024 * 1024 || !/carousel_media|edge_sidecar_to_children|"album"|video_versions|progressive_urls|browser_native_(?:sd|hd)_url/.test(text)) continue;
       try {
-        for (const video of MediaCore.extractMetaVideos(JSON.parse(text))) {
+        const media = MediaCore.extractMetaMedia(JSON.parse(text), location.href);
+        for (const photo of media.photos) {
+          add(photo.url, photo.width, photo.height, 'IMG', '', { ...photo, quality: 12000, original: true, sizeFromElement: !photo.width || !photo.height });
+        }
+        for (const video of media.videos) {
           add(video.url, video.width, video.height, 'VIDEO', animatedLabel, {quality:12000,
             videoMedia:true, videoSniffed:true, sniffKind:'direct',
             sniffPlatform:pageHost.includes('instagram') ? 'instagram' : 'facebook',
@@ -4354,6 +4378,10 @@ async function collectPageImages(options = {}) {
     }
   }
   try {
+    // Resource Timing spans SPA routes. Remember the latest observed route in the extension world.
+    const route = globalThis.__imageCollectorTiming;
+    const since = !route ? 0 : route.href === location.href ? route.since : route.last;
+    globalThis.__imageCollectorTiming = { href: location.href, since, last: performance.now?.() || 0 };
     const resourceEntries = (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function')
       ? performance.getEntriesByType('resource') : [];
     const mediaExt = /\.(?:mp4|m4v|mov|webm|mkv|ogv|m3u8|mpd|ism|ismc)(?:$|[?#])/i;
@@ -4373,7 +4401,7 @@ async function collectPageImages(options = {}) {
     // audio track produces a card that plays silently over a black frame.
     const isAudioTrackUrl = MediaCore.isAudioTrackUrl;
     const resolutionScore = (value) => {
-      const match = /[?&]template=(\d+)x(\d+)/i.exec(value);
+      const match = /\/vid\/(?:avc1\/)?(\d+)x(\d+)\//i.exec(value) || /[?&]template=(\d+)x(\d+)/i.exec(value);
       return match ? Number(match[1]) * Number(match[2]) : 0;
     };
     // DASH/HLS splits one video into many segment requests with distinct query
@@ -4383,6 +4411,7 @@ async function collectPageImages(options = {}) {
     const perfGroups = new Map();
     for (const entry of resourceEntries) {
       if (expired()) break;
+      if (Number(entry.startTime) < since) continue;
       const raw = String(entry?.name || '');
       if (!raw || /^(?:blob:|data:)/i.test(raw)) continue;
       const url = MediaCore.normalizeMediaUrl(normalizeUrl(raw));
@@ -4395,12 +4424,14 @@ async function collectPageImages(options = {}) {
       const isManifest = manifestExt.test(url);
       const isVideo = mediaExt.test(url) || (videoHost(host) && videoPath.test(url));
       if (!isVideo) continue;
-      const dedupeKey = isManifest ? url : `${host}${pathname.replace(/\/\d+(?=\.[a-z0-9]+$)/i, '/*')}`;
+      const clip = /^video\.twimg\./.test(host) && /^\/(?:ext_tw_video|amplify_video)\/\d+\//.exec(pathname);
+      const dedupeKey = isManifest ? url : host + (clip ? clip[0] : pathname);
       const score = resolutionScore(url);
       const previous = perfGroups.get(dedupeKey);
       if (previous && previous.score >= score) continue;
       let platform = 'other';
-      if (/(^|\.)cdninstagram\.com$/.test(host) || /^scontent-/.test(host)) platform = 'instagram';
+      if (hostMatches('facebook.com') && /fbcdn\.net$/.test(host)) platform = 'facebook';
+      else if (/(^|\.)cdninstagram\.com$/.test(host) || /^scontent-/.test(host)) platform = 'instagram';
       else if (/fbcdn\.net$/.test(host)) platform = 'facebook';
       else if (/twimg\.com$/.test(host)) platform = 'twitter';
       else if (/weibo/.test(host) || /sina/.test(host)) platform = 'weibo';
@@ -5271,7 +5302,7 @@ const TRANSLATIONS = {
     filterPresetPrompt: '请输入筛选预设名称', selectionPresetPrompt: '请输入选择预设名称', newCollectionPrompt: '请输入集合名称', presetSaved: '预设已保存', presetDeleted: '预设已删除', selectBeforeSave: '请先选择图片', selectBeforeAction: '请先选择素材', bulkFavoriteDone: '已批量收藏', bulkTagPrompt: '请输入要添加的标签', bulkTagDone: '标签已批量添加', bulkCollectionPrompt: '请输入集合序号', createCollectionFirst: '请先创建集合', bulkCollectionDone: '已批量归档', bulkDeleteConfirm: '确定删除选中的素材吗？', bulkDeleteDone: '素材已删除', bulkActionFailed: '批量操作失败', clearLibraryConfirm: '确定清空整个素材库吗？此操作不可撤销。', libraryCleared: '素材库已清空', clearLibraryFailed: '素材库清理失败', resetSettingsConfirm: '确定重置所有扩展设置吗？', settingsReset: '设置已重置',
     sizeFilterTitle: '按尺寸筛选', unlimited: '不限', imageCount: '{count} 张图片', itemCount: '{count} 项', selectedCount: '已选 {count}', selectedSummary: '已选 {count} / 共 {total}', duplicates: '去重 {count}', all: '全部', other: '其它', switchLanguage: '切换语言', rescan: '重新扫描', viewSwitcher: '视图切换', filterSection: '图片筛选', searchImages: '搜索图片', sortImages: '图片排序方式', saveHelp: 'ZIP 下载或单张下载时会打开 Chrome 的保存对话框', libraryScope: '素材库筛选范围', collectionFilter: '按集合筛选', waitingTask: '等待任务开始', scanLimit: '扫描上限', maxImages: '最大扫描图片数量', imageOptions: ['200 张', '500 张', '1000 张', '不限'], autoScroll: '自动滚动加载懒加载图片',
     widthMin: '最小宽度', widthMax: '最大宽度', heightMin: '最小高度', heightMax: '最大高度', minimum: '最小', maximum: '最大', formatFilter: '按图片格式筛选', saveLocationHint: 'ZIP 下载或单张下载时会打开 Chrome 的保存对话框', filenameTemplateHint: '支持 {name}、{filename}、{domain}、{format}、{width}、{height}、{date}',
-    currentPage: '当前页面', readingPage: '正在读取当前页面', discoveringImages: '正在发现图片', readingDimensions: '正在探测图片尺寸', scanningStatus: '扫描中', updating: '更新中', newImagesFound: '发现 {count} 张新图片', scanFailed: '扫描失败', scanFailedPrefix: '扫描失败：', scanTimeout: '扫描超时，请重试', metadataTimeout: '尺寸探测超时，已保留已发现的图片', pageAccessError: '当前页面不允许扩展访问，请切换到普通网页后重试。', noActiveTab: '无法获取当前标签页。', unnamedPage: '未命名页面', unknownTime: '时间未知', webImage: '网页图片', previewUnavailable: '预览不可用', selectImage: '选择 {dimensions} 图片', selectNamedImage: '选择 {name}', favorite: '收藏', favoriteImage: '收藏图片', removeFavorite: '取消收藏', downloadImage: '下载图片', removeTag: '移除标签 {tag}', chooseCollection: '选择集合', addTag: '添加标签', favoriteAdded: '已加入收藏', favoriteRemoved: '已取消收藏', favoriteFailed: '收藏操作失败', tagUpdated: '标签已更新', tagSaveFailed: '标签保存失败',
+    failureHintLogin: '请在来源页登录后重试。', failureHintAccess: '访问受限，请检查来源页权限。', failureHintExpired: '链接已失效或资源已移除，请刷新来源。', failureHintRate: '请求过多，请稍后重试。', failureHintNetwork: '网络异常，请检查连接后重试。', currentPage: '当前页面', readingPage: '正在读取当前页面', discoveringImages: '正在发现图片', readingDimensions: '正在探测图片尺寸', scanningStatus: '扫描中', updating: '更新中', newImagesFound: '发现 {count} 张新图片', scanFailed: '扫描失败', scanFailedPrefix: '扫描失败：', scanTimeout: '扫描超时，请重试', metadataTimeout: '尺寸探测超时，已保留已发现的图片', pageAccessError: '当前页面不允许扩展访问，请切换到普通网页后重试。', noActiveTab: '无法获取当前标签页。', unnamedPage: '未命名页面', unknownTime: '时间未知', webImage: '网页图片', previewUnavailable: '预览不可用', selectImage: '选择 {dimensions} 图片', selectNamedImage: '选择 {name}', favorite: '收藏', favoriteImage: '收藏图片', removeFavorite: '取消收藏', downloadImage: '下载图片', removeTag: '移除标签 {tag}', chooseCollection: '选择集合', addTag: '添加标签', favoriteAdded: '已加入收藏', favoriteRemoved: '已取消收藏', favoriteFailed: '收藏操作失败', tagUpdated: '标签已更新', tagSaveFailed: '标签保存失败',
     downloadZip: '下载 ZIP', submitted: '已提交', partialFailed: '部分失败 {count}', clearHistoryConfirm: '确定清空所有扫描和下载历史吗？', historyCleared: '历史记录已清空', historyClearFailed: '历史记录清理失败', taskCancelled: '任务已取消', cancelling: '正在取消任务…', downloadCancelled: '下载任务已取消', downloadFailed: '下载失败', downloadFailedRetry: '下载失败，请重试', prepareZip: '准备生成 ZIP…', prepareImages: '准备下载图片…', processedWithFailures: '已处理 {count} 张，失败 {failed}', downloadStartedWithFailures: '已开始下载，{count} 张图片失败，可点击重试', zipStarted: 'ZIP 已开始下载', downloadStarted: '下载已开始', compressing: '正在压缩', taskFailed: '任务失败', taskComplete: '任务完成', downloadProgress: '下载进度', processedProgress: '已处理 {completed}/{total}', noImagesToExport: '当前没有可导出的图片', exportStarted: '{type} 清单已开始下载', exportFailed: '清单导出失败', taskCenter: '下载任务中心', retryFailed: '重试失败任务', retryFailedItems: '重试失败项', taskEmpty: '暂时没有下载任务', taskEmptyHint: '发起图片或 ZIP 下载后，任务会显示在这里。', settingsTitle: '设置与存储', clearLibrary: '清空素材库', resetSettings: '重置设置', myFavorites: '我的收藏', bulkFavorite: '批量收藏', bulkTag: '添加标签', bulkCollection: '归档到集合', bulkDelete: '删除', closePreview: '关闭预览'
   },
   en: {
@@ -5286,7 +5317,7 @@ const TRANSLATIONS = {
     filterPresetPrompt: 'Filter preset name', selectionPresetPrompt: 'Selection preset name', newCollectionPrompt: 'Collection name', presetSaved: 'Preset saved', presetDeleted: 'Preset deleted', selectBeforeSave: 'Select images first', selectBeforeAction: 'Select images first', bulkFavoriteDone: 'Images favorited', bulkTagPrompt: 'Tag to add', bulkTagDone: 'Tags added', bulkCollectionPrompt: 'Collection number', createCollectionFirst: 'Create a collection first', bulkCollectionDone: 'Images archived', bulkDeleteConfirm: 'Delete the selected images? This cannot be undone.', bulkDeleteDone: 'Images deleted', bulkActionFailed: 'Bulk action failed', clearLibraryConfirm: 'Clear the entire library? This cannot be undone.', libraryCleared: 'Library cleared', clearLibraryFailed: 'Could not clear library', resetSettingsConfirm: 'Reset all extension settings?', settingsReset: 'Settings reset',
     sizeFilterTitle: 'Filter by size', unlimited: 'Any', imageCount: '{count} image(s)', itemCount: '{count} item(s)', selectedCount: 'Selected {count}', selectedSummary: 'Selected {count} / {total}', duplicates: '{count} duplicates removed', all: 'All', other: 'Other', switchLanguage: 'Switch language', rescan: 'Rescan', viewSwitcher: 'View switcher', filterSection: 'Image filters', searchImages: 'Search images', sortImages: 'Image sort', saveHelp: 'Chrome opens a save dialog for ZIP or single-image downloads', libraryScope: 'Library scope', collectionFilter: 'Filter by collection', waitingTask: 'Waiting for task', scanLimit: 'Scan limit', maxImages: 'Maximum image count', imageOptions: ['200 images', '500 images', '1000 images', 'Unlimited'], autoScroll: 'Auto-scroll for lazy images',
     widthMin: 'Minimum width', widthMax: 'Maximum width', heightMin: 'Minimum height', heightMax: 'Maximum height', minimum: 'Min', maximum: 'Max', formatFilter: 'Filter by image format', saveLocationHint: 'Chrome opens a save dialog for ZIP or single-image downloads', filenameTemplateHint: 'Supports {name}, {filename}, {domain}, {format}, {width}, {height}, and {date}',
-    currentPage: 'Current page', readingPage: 'Reading current page', discoveringImages: 'Finding images', readingDimensions: 'Checking image dimensions', scanningStatus: 'Scanning', updating: 'Updating', newImagesFound: '{count} new image(s) found', scanFailed: 'Scan failed', scanFailedPrefix: 'Scan failed: ', scanTimeout: 'Scan timed out; try again', metadataTimeout: 'Dimension check timed out; discovered images were kept', pageAccessError: 'The extension cannot access this page. Switch to a regular webpage and try again.', noActiveTab: 'Could not get the active tab.', unnamedPage: 'Untitled page', unknownTime: 'Unknown time', webImage: 'Web image', previewUnavailable: 'Preview unavailable', selectImage: 'Select {dimensions} image', selectNamedImage: 'Select {name}', favorite: 'Favorite', favoriteImage: 'Favorite image', removeFavorite: 'Remove favorite', downloadImage: 'Download image', removeTag: 'Remove tag {tag}', chooseCollection: 'Choose collection', addTag: 'Add tag', favoriteAdded: 'Added to favorites', favoriteRemoved: 'Removed from favorites', favoriteFailed: 'Favorite action failed', tagUpdated: 'Tag updated', tagSaveFailed: 'Could not save tag',
+    failureHintLogin: 'Sign in on the source page and retry.', failureHintAccess: 'Access restricted. Check permissions on the source page.', failureHintExpired: 'Link expired or removed. Refresh its source.', failureHintRate: 'Too many requests. Retry later.', failureHintNetwork: 'Check your connection and retry.', currentPage: 'Current page', readingPage: 'Reading current page', discoveringImages: 'Finding images', readingDimensions: 'Checking image dimensions', scanningStatus: 'Scanning', updating: 'Updating', newImagesFound: '{count} new image(s) found', scanFailed: 'Scan failed', scanFailedPrefix: 'Scan failed: ', scanTimeout: 'Scan timed out; try again', metadataTimeout: 'Dimension check timed out; discovered images were kept', pageAccessError: 'The extension cannot access this page. Switch to a regular webpage and try again.', noActiveTab: 'Could not get the active tab.', unnamedPage: 'Untitled page', unknownTime: 'Unknown time', webImage: 'Web image', previewUnavailable: 'Preview unavailable', selectImage: 'Select {dimensions} image', selectNamedImage: 'Select {name}', favorite: 'Favorite', favoriteImage: 'Favorite image', removeFavorite: 'Remove favorite', downloadImage: 'Download image', removeTag: 'Remove tag {tag}', chooseCollection: 'Choose collection', addTag: 'Add tag', favoriteAdded: 'Added to favorites', favoriteRemoved: 'Removed from favorites', favoriteFailed: 'Favorite action failed', tagUpdated: 'Tag updated', tagSaveFailed: 'Could not save tag',
     downloadZip: 'Download ZIP', submitted: 'Submitted', partialFailed: 'Partial failure: {count}', clearHistoryConfirm: 'Clear all scan and download history?', historyCleared: 'History cleared', historyClearFailed: 'Could not clear history', taskCancelled: 'Task cancelled', cancelling: 'Cancelling…', downloadCancelled: 'Download task cancelled', downloadFailed: 'Download failed', downloadFailedRetry: 'Download failed; try again', prepareZip: 'Preparing ZIP…', prepareImages: 'Preparing image download…', processedWithFailures: 'Processed {count}; {failed} failed', downloadStartedWithFailures: 'Download started; {count} image(s) failed. You can retry them.', zipStarted: 'ZIP download started', downloadStarted: 'Download started', compressing: 'Compressing', taskFailed: 'Task failed', taskComplete: 'Task complete', downloadProgress: 'Download progress', processedProgress: 'Processed {completed}/{total}', noImagesToExport: 'There are no images to export', exportStarted: '{type} list download started', exportFailed: 'List export failed', taskCenter: 'Download task center', retryFailed: 'Retry failed tasks', retryFailedItems: 'Retry failed items', taskEmpty: 'No download tasks yet', taskEmptyHint: 'Start an image or ZIP download to see it here.', settingsTitle: 'Settings & storage', clearLibrary: 'Clear library', resetSettings: 'Reset settings', myFavorites: 'Favorites', bulkFavorite: 'Favorite', bulkTag: 'Add tag', bulkCollection: 'Archive', bulkDelete: 'Delete', closePreview: 'Close preview'
   }
 };

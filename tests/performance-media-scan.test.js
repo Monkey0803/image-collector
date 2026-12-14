@@ -249,3 +249,41 @@ test('serialized Meta scanner extracts complete progressive files and excludes i
   assert.equal(result.images[0].width,720);
   assert.equal(result.images[0].sniffKind,'direct');
 });
+
+test('Weibo long image keeps both fallback sizes and excludes decorative social assets', async () => {
+  const image = (src) => ({ src, currentSrc: src, naturalWidth: 300, naturalHeight: 1900,
+    getAttribute: (key) => key === 'src' ? src : null, closest: () => null });
+  const host = 'https://wx1.sinaimg.cn/';
+  const result = await runCollector([], { hostname: 'weibo.com', images:
+    ['mw690/post.jpg', 'thumbnail/post.jpg', 'avatars/user.jpg', 'placeholder.png'].map((path) => image(host + path)) });
+  assert.equal(result.images.length, 1);
+  assert.equal(result.images[0].url, host + 'large/post.jpg');
+  assert.ok(result.images[0].candidateUrls.includes(host + 'thumbnail/post.jpg'));
+  assert.ok(result.images[0].candidateUrls.includes(host + 'mw690/post.jpg'));
+});
+
+test('Instagram carousel chooses full candidates, skips recommendations and unrelated posts', async () => {
+  const photo = (id) => ({ image_versions2: { candidates: [320, 1440].map((width) => ({ width, height: width, url: 'https://s.cdninstagram.com/' + id + '-' + width + '.jpg' })) } });
+  const scripts = [JSON.stringify({ items: [{code: 'sample', carousel_media: [photo(1), photo(2)]},
+    {code: 'other', carousel_media: [photo(3)]}], recommendations: {carousel_media: [photo(4)]} })];
+  const result = await runCollector([], { scripts });
+  assert.equal(result.images.length, 2);
+  assert.ok(result.images.every((item) => item.width === 1440 && item.candidateUrls.length === 2));
+});
+
+test('Facebook album keeps independent numeric clips and attributes shared CDN to current site', async () => {
+  const scripts = [JSON.stringify({album: {photos: {nodes: [{image: {uri: 'https://s.fbcdn.net/photo.jpg', width: 1024, height: 768}}]}}})];
+  const result = await runCollector(['https://scontent-a.xx.fbcdn.net/v/t50/1.mp4', 'https://scontent-a.xx.fbcdn.net/v/t50/2.mp4'], { scripts, hostname: 'www.facebook.com', pageUrl: 'https://www.facebook.com/photos/1' });
+  assert.equal(result.images.length, 3);
+  assert.equal(result.images.filter((item) => item.sniffPlatform === 'facebook').length, 2);
+});
+
+test('X detail route retains all photos of the requested tweet and best timed video', async () => {
+  const tweet = (id, names) => ({ __typename: 'Tweet', rest_id: id, legacy: { extended_entities: { media: names.map((name) => ({ type: 'photo', media_url_https: 'https://pbs.twimg.com/media/' + name + '.jpg' })) } } });
+  const pageUrl = 'https://x.com/user/status/123';
+  const media = require('../x-media-core').extractMedia([tweet('123', ['a', 'b']), tweet('456', ['other'])], pageUrl);
+  assert.equal(media.length, 2);
+  const result = await runCollector(['320x180/low', '1920x1080/high'].map((part) => 'https://video.twimg.com/ext_tw_video/123/pu/vid/' + part + '.mp4'), { hostname: 'x.com', pageUrl, media });
+  assert.equal(result.images.length, 3);
+  assert.match(result.images[2].url, /high/);
+});

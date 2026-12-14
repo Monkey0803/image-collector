@@ -29,7 +29,8 @@
         && /^\/(?:i\/api\/|1\.1\/|2\/)/.test(url.pathname);
     } catch { return false; }
   }
-  function extractMedia(payload) {
+  function extractMedia(payload, pageUrl = '') {
+    const status = /\/status\/(\d+)/.exec(pageUrl)?.[1];
     const found = new Map();
     const stack = [payload];
     const seen = new Set();
@@ -38,6 +39,8 @@
       const node = stack.pop();
       if (!node || typeof node !== 'object' || seen.has(node)) continue;
       seen.add(node);
+      const tweetId = node.legacy?.id_str || (node.__typename === 'Tweet' ? node.rest_id : '');
+      if (status && tweetId && String(tweetId) !== status) continue;
       if (node.type === 'photo') {
         const url = mediaUrl(node.media_url_https || node.media_url, 'photo');
         if (url) found.set(url, { url, type: 'photo', width: Number(node.original_info?.width) || 0, height: Number(node.original_info?.height) || 0 });

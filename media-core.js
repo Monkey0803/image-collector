@@ -32,7 +32,9 @@
     });
   }
 
-  function extractMetaVideos(payload) {
+  function extractMetaMedia(payload, pageUrl = '') {
+    const post = /instagram\.com\/(?:p|reels?)\/([^/?#]+)/i.exec(pageUrl)?.[1];
+    const photos = new Map();
     const stack = [payload], seen = new Set(), found = new Map();
     let visited = 0;
     const valid = (raw) => {
@@ -48,18 +50,44 @@
       }
       if (!node || typeof node !== 'object' || seen.has(node)) continue;
       seen.add(node);
+      if (post && (node.shortcode || node.code) && (node.shortcode || node.code) !== post &&
+          (node.carousel_media || node.video_versions || node.image_versions2 || node.edge_sidecar_to_children)) continue;
+      // Album members may only be present in the initial payload, not the visible slide.
+      const album = Array.isArray(node.carousel_media) ? node.carousel_media
+        : Array.isArray(node.edge_sidecar_to_children?.edges) ? node.edge_sidecar_to_children.edges.map((edge) => edge?.node)
+        : Array.isArray(node.album?.photos?.nodes) ? node.album.photos.nodes : [];
+      for (const item of album.slice(0, 500)) {
+        if (!item || item.video_versions || item.is_video) continue;
+        const sources = item.image_versions2?.candidates || item.display_resources || [item.image || item];
+        if (!Array.isArray(sources)) continue;
+        const candidates = sources.filter(Boolean).map((source) => ({
+          url: source.url || source.src || source.uri || source.display_url,
+          width: Number(source.width || source.config_width) || 0, height: Number(source.height || source.config_height) || 0
+        })).filter(({ url }) => {
+          try {
+            const parsed = new URL(url);
+            return parsed.protocol === 'https:' && !parsed.username && !parsed.password &&
+              /(^|\.)(fbcdn\.net|cdninstagram\.com)$/.test(parsed.hostname) && !/\.mp4$/i.test(parsed.pathname);
+          } catch { return false; }
+        }).sort((a, b) => b.width * b.height - a.width * a.height);
+        if (candidates.length) photos.set(candidates[0].url, { ...candidates[0], candidateUrls: candidates.map((item) => item.url) });
+      }
       const versions = Array.isArray(node.video_versions) ? node.video_versions : [];
       const progressive = Array.isArray(node.progressive_urls) ? node.progressive_urls : [];
-      const variants = [...versions, ...progressive].map((item) => ({
+      const variants = [...versions, ...progressive].filter(Boolean).map((item) => ({
         url: valid(item.url || item.progressive_url), width: Number(item.width) || 0, height: Number(item.height) || 0,
         hd: item.metadata?.quality === 'HD'
       })).filter((item) => item.url).sort((a, b) => Number(b.hd) - Number(a.hd) || b.width * b.height - a.width * a.height);
       const legacy = valid(node.browser_native_hd_url || node.browser_native_sd_url);
       const best = variants[0] || (legacy ? {url:legacy,width:0,height:0} : null);
       if (best) found.set(best.url, {url:best.url,width:best.width,height:best.height});
-      for (const value of Object.values(node)) if (value && (typeof value === 'object' || typeof value === 'string' && /^[{[]/.test(value))) stack.push(value);
+      for (const [key, value] of Object.entries(node)) if (!/^(suggested_users|related_media|recommendations|suggested_posts|related_videos)$/i.test(key) && value && (typeof value === 'object' || typeof value === 'string' && /^[{[]/.test(value))) stack.push(value);
     }
-    return [...found.values()];
+    return { videos: [...found.values()], photos: [...photos.values()] };
+  }
+
+  function extractMetaVideos(payload) {
+    return extractMetaMedia(payload).videos;
   }
 
   function formatFromUrl(rawUrl) {
@@ -172,7 +200,7 @@
     if (/^(network|timeout|http-5|server_down)/.test(value)) return 'network';
     return 'other';
   }
-  const api = Object.freeze({ failureReason, chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
+  const api = Object.freeze({ extractMetaMedia, failureReason, chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaCore = api;
 })(globalThis);

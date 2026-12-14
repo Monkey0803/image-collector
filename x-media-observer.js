@@ -5,7 +5,7 @@
   if (!core) return; // Never replace page networking without a ready parser.
   const publish = (payload, pageUrl) => {
     try {
-      const media = core.extractMedia(payload);
+      const media = core.extractMedia(payload, pageUrl);
       if (media.length) window.postMessage({ source: 'image-collector-x-media', media, pageUrl }, location.origin);
     } catch { /* An unexpected response must not affect the page. */ }
   };
