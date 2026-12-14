@@ -143,7 +143,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
     await page.evaluate((image) => openPreview(image), stream);
     await page.locator('#inspectVideoQualities').click();
     await page.waitForFunction(() => !document.querySelector('#availableVideoQuality').hidden);
-    assert.match(await page.locator('#availableVideoQuality').innerText(), /90p/);
+    assert.match(await page.locator('#availableVideoQuality').innerText(), /90p.*avc1.*mp4a.*(独立音轨|Separate audio)/);
     await page.locator('#availableVideoQuality').selectOption('0');
     assert.equal(await page.evaluate(() => state.preview.requestedVideoHeight), 90);
     await page.keyboard.press('Escape');
@@ -245,4 +245,67 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   fs.writeFileSync(path.join(output, 'p2-workflow-results.json'), JSON.stringify(evidence, null, 2));
   console.log('PASS: native saved-file dedup/force, real WebP resize/JPEG ZIP, original-cache preservation, pasted-page partial retry, source matching and output controls');
 }
-module.exports = { verifyCollectionWorkflows };
+// Opt in explicitly. Public pages only, using the same isolated profile as the local suite.
+async function verifyPublicSamples({ page, context, output }) {
+  const samples = [
+    'https://weibo.com/tv/show/1034:5370817886748697',
+    'https://www.instagram.com/p/DgX8EUzjaaS/',
+    'https://www.instagram.com/reel/Dfc1mYxFevS/',
+    'https://x.com/linbai489068/status/2127265152445899221',
+    'https://x.com/thsottiaux/status/2127630384460668973',
+    'https://www.facebook.com/reel/1829357628128416/',
+    'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+    'https://www.youtube.com/shorts/k5Z7sFwFF7Q'
+  ];
+  const report = [];
+  await page.evaluate(() => switchView('tasks'));
+  const tab = await context.newPage();
+  for (const url of samples) {
+    const row = { url };
+    try {
+      const response = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      row.http = response?.status();
+      row.redirected = new URL(tab.url()).pathname !== new URL(url).pathname;
+      if (!response?.ok() || row.redirected) continue;
+      await tab.waitForFunction(() => document.images.length || document.querySelector('video'), null, { timeout: 5000 }).catch(() => {});
+      Object.assign(row, await page.evaluate(async (url) => {
+        const [target] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const id = YouTubeCore.videoId(url);
+        if (!target || target.url !== url && (!id || YouTubeCore.videoId(target.url) !== id)) throw new Error('Navigation changed');
+        const result = await scanOneTab(target, state.scanId, true, 0);
+        const videos = result.images.filter(isVideoResult);
+        return { candidates: result.images.length, videos: videos.length, youtube: videos.some((item) => item.youtubeId === id && id) };
+      }, url));
+      if (row.youtube) {
+        await page.evaluate(async (url) => {
+          const { videos } = await chrome.runtime.sendMessage({ type: 'resolveYouTubeVideo', pageUrl: url });
+          const video = videos?.at(-1);
+          if (!video) throw new Error('No complete variant');
+          openPreviewFromList(video);
+        }, url);
+        await page.waitForFunction(() => els.previewVideo.videoWidth > 0 && els.previewVideo.readyState >= 2, null, { timeout: 90000 });
+        row.preview = true;
+        await page.locator('#previewDownload').click();
+        const record = await waitForBrowser(page, async () => {
+          const task = await ImageCollectorDB.getDownload(state.downloadJobId);
+          return ['completed', 'failed'].includes(task?.status) ? task : null;
+        }, null, { timeout: 120000 });
+        row.download = record.status;
+        if (record.status === 'completed') {
+          const file = await page.evaluate(async (id) => (await chrome.downloads.search({ id }))[0].filename, record.browserDownloads[0].id);
+          const { execFileSync } = require('node:child_process');
+          execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', file, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-']);
+          row.decoded = true;
+        }
+      }
+    } catch (error) { row.error = error.message.split('\n')[0].slice(0, 140); }
+    finally {
+      await page.evaluate(() => { if (state.preview) closePreview(); });
+      report.push(row);
+      console.log(row);
+      fs.writeFileSync(path.join(output, 'public-samples.json'), JSON.stringify(report, null, 2));
+    }
+  }
+  await tab.close();
+}
+module.exports = { verifyCollectionWorkflows, verifyPublicSamples };

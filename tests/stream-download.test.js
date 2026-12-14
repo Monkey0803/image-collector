@@ -53,6 +53,7 @@ test('HLS transport stream merges every segment into a fully decodable file', as
 test('a missing segment never produces a successful truncated download', async () => {
   const worker = mediaWorker();
   const result = await worker.run({ url: base + '/incomplete.m3u8', kind: 'manifest' });
+  assert.equal(result.failed[0].url, base + '/incomplete.m3u8');  assert.equal(result.failed[0].stage, 'segment');
   assert.equal(result.ok, false);
   assert.equal(worker.downloads.length, 0);
 });

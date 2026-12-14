@@ -17,8 +17,8 @@ const downloadLifecycle = DownloadLifecycle.createDownloadLifecycle({
 // A restarted worker must also reconcile jobs that never obtained a browser ID.
 void downloadLifecycle.recover().then(() => ImageCollectorDB.recoverInterruptedDownloads([...activeJobs.keys()])).catch(() => {});
 
-function waitForBrowserDownload(jobId, downloadId, images) {
-  return downloadLifecycle.wait(jobId, downloadId, images.map((image) => image.url));
+function waitForBrowserDownload(jobId, downloadId, images, expectedBytes) {
+  return downloadLifecycle.wait(jobId, downloadId, images.map((image) => image.url), expectedBytes);
 }
 
 function respondQueuedJob(promise, jobId, sendResponse) {
@@ -129,7 +129,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === 'inspectVideoVariants') {
     if (_sender.id !== chrome.runtime.id || !_sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
-    const media = message.image || {};
+    const media = { ...message.image };
+    if (media.preferredUrl) media.url = media.preferredUrl;
     const work = media.youtubeId ? resolveYouTubeMedia(`https://www.youtube.com/watch?v=${media.youtubeId}`) : media.sniffKind === 'manifest' || /\.(m3u8|mpd)(?:$|[?#])/i.test(media.url || '') ? VideoSniffer.inspectVariants(media) : Promise.resolve([MediaCore.downloadDescriptor(media)]);
     work.then((variants) => sendResponse({ ok: true, variants })).catch((error) => sendResponse({ ok: false, error: String(error.message || error) }));
     return true;
@@ -719,7 +720,7 @@ async function downloadVideoByFetch(image, saveAs, settings, job) {
     saveAs,
     conflictAction: normalizeConflictAction(settings.conflictAction)
   });
-  return { downloadId, url: fetched.url };
+  return { downloadId, url: fetched.url, expectedBytes: fetched.data.byteLength };
 }
 
 async function downloadFileWithFallback(image, saveAs, settings, job) {
@@ -933,13 +934,13 @@ async function downloadImages(images, saveAs, jobId, settings = {}) {
       detail: workerText(language, 'submitting', { current: index + 1, total, name: normalizeName(image, '', settings) })
     });
     try {
-      const { downloadId } = await downloadFileWithFallback(image, saveAs, settings, job);
+      const { downloadId, expectedBytes } = await downloadFileWithFallback(image, saveAs, settings, job);
       job.downloadIds.add(downloadId);
       if (job.cancelled) {
         await chrome.downloads.cancel(downloadId).catch(() => {});
         return finishDownloadJob(jobId, { ok: started > 0, started, failed, completedUrls, cancelled: true, error: workerText(language, 'cancelTask') }, total, failed.length, language);
       }
-      await waitForBrowserDownload(jobId, downloadId, [image]);
+      await waitForBrowserDownload(jobId, downloadId, [image], expectedBytes);
       started += 1;
       completedUrls.push(image.url);
       job.completedUrls.add(image.url);
@@ -1022,7 +1023,7 @@ async function downloadZip(images, saveAs, jobId, settings = {}) {
     const filename = zipDownloadFilename(settings);
     const downloadId = await chrome.downloads.download({ url: dataUrl, filename, saveAs, conflictAction: normalizeConflictAction(settings.conflictAction) });
     job.downloadIds.add(downloadId);
-    await waitForBrowserDownload(jobId, downloadId, images.filter((image) => completedUrls.includes(image.url)));
+    await waitForBrowserDownload(jobId, downloadId, images.filter((image) => completedUrls.includes(image.url)), zip.byteLength);
     sendProgress(jobId, { phase: 'complete', completed: total, total, failed: failed.length, percent: 100, detail: workerText(language, 'zipSubmitted', { count: entries.length }) });
     return finishJob(jobId, { ok: true, started: 1, failed, completedUrls, filename });
   } catch (error) {

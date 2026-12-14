@@ -21,6 +21,7 @@
       } catch { return false; }
     };
     const entry = (item) => ({url:item.url,displayUrl:item.url,format:'mp4',mime:'video/mp4',videoMedia:true,
+      codecs: 'H.264, AAC', audioMode: 'muxed',
       youtubeId:id,youtubeItag:Number(item.itag),width:Number(item.width)||0,height:Number(item.height)||0,size:Number(item.contentLength)||0,
       name:`${String(details.title || id).slice(0,120)}.mp4`,alt:String(details.title||id),
       frameUrl:pageUrl,pageUrl,source:'VIDEO',sniffKind:'direct',sniffPlatform:'youtube'});
@@ -32,7 +33,7 @@
       .sort((a,b) => (b.bitrate||0)-(a.bitrate||0))[0];
     const video = tracks.filter(item => /^video\/mp4\s*;.*avc1/i.test(item.mimeType || '') && !/mp4a/i.test(item.mimeType) && item.height<=1080)
       .sort((a,b)=> b.width*b.height-a.width*a.height || (b.bitrate||0)-(a.bitrate||0));
-    if(audio) for (const variant of video) complete.push({...entry(variant),size:Number(variant.contentLength)+Number(audio.contentLength),youtubeTracks:[variant,audio].map(({url,itag,contentLength})=>({url,itag,size:Number(contentLength)}))});
+    if(audio) for (const variant of video) complete.push({...entry(variant),audioMode:'separate',size:Number(variant.contentLength)+Number(audio.contentLength),youtubeTracks:[variant,audio].map(({url,itag,contentLength})=>({url,itag,size:Number(contentLength)}))});
     return complete.sort((a,b)=>b.width*b.height-a.width*a.height);
   }
   function playerRequest(pageUrl) {

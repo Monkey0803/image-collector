@@ -125,16 +125,21 @@
           const mime = rep.attrs.mimeType || adaptation.attrs.mimeType || '';
           const kind = rep.attrs.contentType || adaptation.attrs.contentType || mime.split('/')[0] || 'video';
           if (!['audio', 'video'].includes(kind)) continue;
-          candidates.push({ nodes: [mpd, period, adaptation, rep], kind, id: rep.attrs.id, height: Number(rep.attrs.height || adaptation.attrs.height || 0), width: Number(rep.attrs.width || adaptation.attrs.width || 0), bandwidth: Number(rep.attrs.bandwidth || 0) });
+          candidates.push({ codecs: rep.attrs.codecs || adaptation.attrs.codecs || '', nodes: [mpd, period, adaptation, rep], kind, id: rep.attrs.id, height: Number(rep.attrs.height || adaptation.attrs.height || 0), width: Number(rep.attrs.width || adaptation.attrs.width || 0), bandwidth: Number(rep.attrs.bandwidth || 0) });
         }
       }
       const video = candidates.filter((item) => item.kind === 'video');
       const chosen = options.maxHeight ? mediaCore.chooseVideoVariant(video, options.maxHeight) : video.sort((a, b) => b.bandwidth - a.bandwidth)[0];
       if (video.length && !chosen) throw new Error('Requested video quality is unavailable');
-      const selected = [chosen, candidates.filter((item) => item.kind === 'audio').sort((a, b) => b.bandwidth - a.bandwidth)[0]].filter(Boolean);
+      const audio = candidates.filter((item) => item.kind === 'audio').sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      const selected = [chosen, audio].filter(Boolean);
       const tracks = selected.map((item) => trackFor(item.nodes, url, duration, item.kind));
       if (!tracks.length) throw new Error('DASH representations missing');
-      return { type: 'mpd', variants: video.map(({ id, width, height, bandwidth }) => ({ id, width, height, bandwidth, size: duration > 0 ? Math.ceil(duration * bandwidth / 8) : 0, estimated: true })), tracks, segments: tracks[0].segments, map: tracks[0].map, encryption: 'none', duration, complete: true };
+      return { type: 'mpd', variants: video.map(({ id, width, height, bandwidth, codecs }) => ({
+        id, width, height, bandwidth, codecs: [codecs, audio?.codecs].filter(Boolean).join(', '),
+        audioMode: audio ? 'separate' : 'none',
+        size: duration > 0 && bandwidth && (!audio || audio.bandwidth) ? Math.ceil(duration * (bandwidth + (audio?.bandwidth || 0)) / 8) : 0, estimated: true
+      })), tracks, segments: tracks[0].segments, map: tracks[0].map, encryption: 'none', duration, complete: true };
     } catch (error) { return { type: 'mpd', segments: [], encryption: 'none', error: error.message }; }
   }
   const api = { parseMpd };

@@ -13,7 +13,7 @@ const { verifyAgentsFollowup } = require('./browser-agents-checks.cjs');
 const { verifyUIContract } = require('./browser-ui-checks.cjs');
 const { verifyLargeLibrary } = require('./browser-library-checks.cjs');
 const { verifyLibrarySafety } = require('./browser-safety-checks.cjs');
-const { verifyCollectionWorkflows } = require('./browser-collection-checks.cjs');
+const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-collection-checks.cjs');
 
 (async () => {
   const output = process.env.COLLECTOR_QA_OUTPUT ? path.resolve(process.env.COLLECTOR_QA_OUTPUT) : fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-qa-'));
@@ -86,6 +86,10 @@ const { verifyCollectionWorkflows } = require('./browser-collection-checks.cjs')
     await page.waitForFunction(() => state.images.length === 18 && !els.refresh.disabled);
     assert.equal(await page.locator('#imageGrid > article').count(), 18);
     console.log('PASS: real scanner populated 18 cards');
+    if (process.env.COLLECTOR_QA_FOCUS === 'public') {
+      await verifyPublicSamples({ page, context, output });
+      return;
+    }
     if (process.env.COLLECTOR_QA_FOCUS === 'p1-p2') {
       await verifyLibrarySafety({ page, output, fixtureBase: `http://127.0.0.1:${server.address().port}` });
       await verifyCollectionWorkflows({ page, context, output, controls, fixtureBase: `http://127.0.0.1:${server.address().port}` });

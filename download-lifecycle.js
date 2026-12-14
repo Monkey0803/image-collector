@@ -41,11 +41,16 @@
       if (item.state === 'complete') waiter.resolve(item);
       else waiter.reject(errorFor(item));
     }
-    function sync(id) {
+    function sync(id, expectedBytes = waiters.get(id)?.expectedBytes) {
       const work = (updates.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
         const found = await downloads.search({ id });
         const item = found[0] || { id, state: 'interrupted', error: 'DOWNLOAD_MISSING' };
         const patch = { id, state: item.state || 'in_progress', error: item.error || '', paused: Boolean(item.paused), bytesReceived: Number(item.bytesReceived) || 0, totalBytes: Number(item.totalBytes) || 0 };
+        // fileSize is the browser's post-save length. Never compare against an estimated source size.
+        if (patch.state === 'complete' && expectedBytes > 0 && Number(item.fileSize) >= 0 && item.fileSize != null && Number(item.fileSize) !== expectedBytes) {
+          patch.state = 'interrupted';
+          patch.error = 'FILE_SIZE_MISMATCH';
+        }
         const record = await db.updateBrowserDownload(id, patch).catch(() => null);
         if (record) await notify(record).catch(() => {});
         if (patch.state === 'complete') confirmed.add(id);
@@ -58,20 +63,20 @@
     }
     downloads.onChanged?.addListener((delta) => sync(delta.id).catch(() => {}));
     downloads.onErased?.addListener((id) => confirmed.has(id) ? Promise.resolve() : sync(id).catch(() => {}));
-    async function wait(jobId, id, imageUrls) {
+    async function wait(jobId, id, imageUrls, expectedBytes = 0) {
       let resolve; let reject;
       const completion = new Promise((yes, no) => { resolve = yes; reject = no; });
       // Attach a rejection handler immediately: an event can arrive during persistence.
       completion.catch(() => {});
-      waiters.set(id, { resolve, reject });
-      await db.attachBrowserDownload(jobId, { id, imageUrls: [...imageUrls], state: 'in_progress', bytesReceived: 0, totalBytes: 0 }).catch(() => null);
+      waiters.set(id, { resolve, reject, expectedBytes });
+      await db.attachBrowserDownload(jobId, { id, imageUrls: [...imageUrls], expectedBytes, state: 'in_progress', bytesReceived: 0, totalBytes: 0 }).catch(() => null);
       try { await sync(id); } catch (error) { waiters.delete(id); reject(error); }
       return completion;
     }
     async function recover() {
       const records = await db.listTrackedDownloads();
       for (const record of records) {
-        for (const item of record.browserDownloads || []) await sync(item.id).catch(() => {});
+        for (const item of record.browserDownloads || []) await sync(item.id, item.expectedBytes).catch(() => {});
       }
     }
     return { wait, recover, sync };

@@ -94,3 +94,19 @@ test('erasing confirmed completed browser history does not invalidate a saved ta
   await erased(1);
   assert.equal(updates.length, count);
 });
+
+test('known output length rejects a truncated saved file including after worker restart', async () => {
+  const patches = [];
+  const tracker = createDownloadLifecycle({
+    downloads: { search: async () => [{ id: 7, state: 'complete', fileSize: 99 }] },
+    db: {
+      attachBrowserDownload: async () => {},
+      updateBrowserDownload: async (_, patch) => patches.push(patch),
+      listTrackedDownloads: async () => [{browserDownloads: [{id: 7, expectedBytes: 100}]}]
+    }
+  });
+  await assert.rejects(tracker.wait('job', 7, ['video.mp4'], 100), {code: 'FILE_SIZE_MISMATCH'});
+  await tracker.recover();
+  assert.deepEqual(patches.map((item) => item.state), ['interrupted', 'interrupted']);
+  assert.equal((await tracker.wait('other', 8, ['video.mp4'], 99)).state, 'complete');
+});

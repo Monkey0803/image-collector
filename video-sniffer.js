@@ -226,6 +226,7 @@ async function requestMedia(url, pageUrl, job, maxBytes, range, text = false, ti
     const declared = Number(response.headers.get('content-length')) || 0;
     if (declared > maxBytes) throw new Error('Stream exceeds size limit');
     const bytes = await readResponseBytes(response, maxBytes);
+    if (!text && (!bytes.length || (declared && !response.headers.get('content-encoding') && bytes.length !== declared))) throw new Error('Incomplete media response');
     if (range && bytes.length !== range.length) throw new Error('Truncated byte range');
     if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
     return text ? { text: new TextDecoder().decode(bytes), url: response.url || url } : bytes;
@@ -266,7 +267,7 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
   const originalUrl = String(media?.url || '');
   const failed = [];
   const budget = { used: 0 };
-  let manifestUrl = originalUrl;
+  let manifestUrl = media.preferredUrl || originalUrl;
   const finish = async (result) => {
     const done = finishJob(jobId, result);
     await saveDownloadRecord('video', [media], done, jobId, language, settings);
@@ -334,12 +335,15 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
           let bytes;
           for (let attempt = 0; attempt < 2; attempt += 1) {
             try { bytes = await fetchBytes(segment.url, pageUrl, job, budget, segment.range); break; }
-            catch (error) { if (attempt || job.cancelled) throw error; }
+            catch (error) {
+              if (attempt || job.cancelled || /HTTP (?:401|403|404|410|429)\b/.test(error.message)) throw error;
+            }
           }
           chunks.push(await decrypt(bytes, segment.key, segment.sequence));
           completed += 1;
         } catch (error) {
-          failed.push({ url: segment.url, error: readableError(error, workerText(language, 'videoSegmentFailed'), language), code: failureCode(error), stage: 'segment' });
+          // Retrying a fragment as a standalone video would save an unplayable file.
+          failed.push({ url: originalUrl, image: media, segmentIndex: completed + 1, error: readableError(error, workerText(language, 'videoSegmentFailed'), language), code: failureCode(error), stage: 'segment' });
           throw fail(workerText(language, 'videoSegmentsFailed'), 'stream-segments');
         }
       }
@@ -359,7 +363,7 @@ async function downloadStreamJob(media, saveAs, jobId, settings = {}) {
       saveAs: Boolean(saveAs), conflictAction: normalizeConflictAction(settings.conflictAction) });
     job.downloadIds.add(downloadId);
     if (job.cancelled) { await chrome.downloads.cancel(downloadId); throw new DOMException('Cancelled', 'AbortError'); }
-    await waitForBrowserDownload(jobId, downloadId, [media]);
+    await waitForBrowserDownload(jobId, downloadId, [media], bytes.length);
     sendProgress(jobId, { phase: 'complete', completed: total, total, failed: 0, percent: 100, detail: workerText(language, 'videoSubmitted') });
     return finish({ ok: true, started: 1, failed: [], completedUrls: [originalUrl], filename, bytes: bytes.length });
   } catch (error) {

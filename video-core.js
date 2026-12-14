@@ -197,6 +197,7 @@
       const attrs = parseAttributes(lines[i].slice('#EXT-X-STREAM-INF:'.length));
       const uri = lines[i + 1] && !lines[i + 1].startsWith('#') ? lines[i + 1] : '';
       if (!uri) continue;
+      if (/^(?:mp4a|opus|ac-3|ec-3)[^,]*$/i.test(attrs.CODECS || '') && !attrs.RESOLUTION) continue;
       const renditions = audio.filter((item) => item['GROUP-ID'] === attrs.AUDIO);
       const rendition = renditions.find((item) => item.DEFAULT === 'YES') || renditions[0];
       variants.push({
@@ -205,6 +206,7 @@
         width: Number(attrs.RESOLUTION?.split('x')[0]) || 0,
         height: Number(attrs.RESOLUTION?.split('x')[1]) || 0,
         codecs: attrs.CODECS || '',
+        audioMode: rendition?.URI ? 'separate' : /mp4a|opus|ac-3|ec-3/i.test(attrs.CODECS || '') ? 'muxed' : 'unknown',
         audioUrl: rendition?.URI ? absoluteUrl(rendition.URI, baseUrl) : ''
       });
     }

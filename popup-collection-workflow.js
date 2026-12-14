@@ -3,7 +3,7 @@
   'use strict';
   const translations = {
     zh: {
-      refreshRetry: '刷新并重试视频', originalQuick: '原图', largeQuick: '长边 ≥ 1920', animatedQuick: '动图', unsavedQuick: '未下载', reason: '失败原因', login: '需登录', access: '访问受限', expired: '链接失效', rate: '请求过多', network: '网络异常', other: '其他',
+      separate: '独立音轨', muxed: '内嵌音轨', none: '无独立音轨', unknown: '音轨未知', codecUnknown: '编码未知', refreshRetry: '刷新并重试视频', originalQuick: '原图', largeQuick: '长边 ≥ 1920', animatedQuick: '动图', unsavedQuick: '未下载', reason: '失败原因', login: '需登录', access: '访问受限', expired: '链接失效', rate: '请求过多', network: '网络异常', other: '其他',
       profiles: '下载方案', apply: '应用', saveProfile: '保存为新方案', rename: '重命名', remove: '删除', noProfile: '尚未保存方案', profileName: '请输入唯一的方案名称', deleteProfile: '删除下载方案“{name}”？当前设置会保留。', applied: '已应用下载方案', estimate: '共 {count} 项，预计跳过 {skip} · 静态图 {format} · 已知源文件 {size}', paths: '预计路径（最多 3 项，重名由浏览器处理）', quick: '快捷筛选', candidate: '预览与下载地址',
       refreshFailures: '刷新失败项来源', resume: '继续采集', retryOne: '重试此项', more: '加载更多', clearFilter: '显示全部', all: '全部', ok: '成功', errors: '失败', queued: '未执行', copyFailures: '复制失败链接', downloadBatch: '下载全部成功素材', records: '采集记录', noRecords: '粘贴链接采集后可在这里继续。', openBatch: '查看批次', removeBatch: '删除记录', removeConfirm: '删除此批采集进度和结果记录？已入库素材会保留。', busy: '其他窗口正在处理该批次。', pausing: '当前链接处理完成后暂停。', progress: '已处理 {processed}/{total}，成功 {success}，失败 {failed}，发现 {found} 项素材，重复 {duplicates}，无效链接 {invalid}。',
       linkImport: '批量链接采集', links: '每行一个页面或媒体链接（最多 500 个）', collect: '开始采集', retry: '重试失败项', stop: '暂停',
@@ -15,7 +15,7 @@
       files: '下载文件', zip: '下载 ZIP', library: '查看素材库', working: '处理中…', preferenceFailed: '下载偏好保存失败，请重试。', openSource: '打开来源', inspectQuality: '读取可用清晰度', chooseQuality: '下载清晰度', unknownSize: '大小未知', estimated: '约', qualitySelected: '已选择 {height}p，下载时重新解析来源。', noQuality: '没有可选择的清晰度，保留原文件下载。'
     },
     en: {
-      refreshRetry: 'Refresh and retry video', originalQuick: 'Original', largeQuick: 'Long edge ≥ 1920', animatedQuick: 'Animated', unsavedQuick: 'Not downloaded', reason: 'Failure reason', login: 'Sign in', access: 'Restricted', expired: 'Link unavailable', rate: 'Rate limit', network: 'Network', other: 'Other',
+      separate: 'Separate audio', muxed: 'Embedded audio', none: 'No separate audio', unknown: 'Audio unknown', codecUnknown: 'Codec unknown', refreshRetry: 'Refresh and retry video', originalQuick: 'Original', largeQuick: 'Long edge ≥ 1920', animatedQuick: 'Animated', unsavedQuick: 'Not downloaded', reason: 'Failure reason', login: 'Sign in', access: 'Restricted', expired: 'Link unavailable', rate: 'Rate limit', network: 'Network', other: 'Other',
       profiles: 'Download profiles', apply: 'Apply', saveProfile: 'Save new profile', rename: 'Rename', remove: 'Delete', noProfile: 'No saved profiles', profileName: 'Enter a unique profile name', deleteProfile: 'Delete “{name}”? Current settings will be kept.', applied: 'Profile applied', estimate: '{count} items, estimated skips {skip} · Still images {format} · Known source size {size}', paths: 'Estimated paths (up to 3, browser resolves conflicts)', quick: 'Quick filters', candidate: 'Preview and download URL',
       refreshFailures: 'Refresh failed sources', resume: 'Continue', retryOne: 'Retry this link', more: 'Load more', clearFilter: 'Show all', all: 'All', ok: 'Succeeded', errors: 'Failed', queued: 'Pending', copyFailures: 'Copy failed URLs', downloadBatch: 'Download successful results', records: 'Collection history', noRecords: 'Collect links to resume a batch here.', openBatch: 'View batch', removeBatch: 'Delete record', removeConfirm: 'Delete this batch and its progress? Library assets will be kept.', busy: 'Another window is processing this batch.', pausing: 'Pausing after this link.', progress: 'Processed {processed}/{total}. Succeeded {success}, failed {failed}, assets {found}, duplicates {duplicates}, invalid URLs {invalid}.',
       linkImport: 'Collect pasted links', links: 'One page or media URL per line (up to 500)', collect: 'Start collecting', retry: 'Retry failed links', stop: 'Pause',
@@ -318,7 +318,7 @@
       quality.replaceChildren();
       const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = text('chooseQuality'); placeholder.disabled = true; placeholder.selected = true; quality.append(placeholder);
       variants.forEach((variant, index) => {
-        const option = document.createElement('option'); option.value = String(index); option.textContent = `${variant.height}p · ${variant.size > 0 ? (variant.estimated ? text('estimated') + ' ' : '') + formatBytes(variant.size) : text('unknownSize')}`; quality.append(option);
+        const option = document.createElement('option'); option.value = String(index); option.textContent = `${variant.height}p · ${variant.codecs || text('codecUnknown')} · ${text(variant.audioMode || 'unknown')} · ${variant.size > 0 ? (variant.estimated ? text('estimated') + ' ' : '') + formatBytes(variant.size) : text('unknownSize')}`; quality.append(option);
       });
       quality.hidden = !variants.length; quality.setAttribute('aria-label', text('chooseQuality')); qualityStatus.textContent = variants.length ? '' : text('noQuality');
     } catch (error) { if (generation === qualityGeneration) qualityStatus.textContent = error.message || text('failed'); }

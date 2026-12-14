@@ -830,7 +830,7 @@
     const record = await requestValue(db.transaction(DOWNLOAD_STORE, 'readonly').objectStore(DOWNLOAD_STORE).index('byBrowserDownloadIds').get(id));
     if (!record) return null;
     return updateDownload(record.id, (previous) => {
-      const browserDownloads = (previous.browserDownloads || []).map((item) => item.id === id ? (item.state === 'complete' && patch.error === 'DOWNLOAD_MISSING' ? item : { ...item, ...patch }) : item);
+      const browserDownloads = (previous.browserDownloads || []).map((item) => item.id === id ? (item.error === 'FILE_SIZE_MISMATCH' || item.state === 'complete' && patch.error === 'DOWNLOAD_MISSING' ? item : { ...item, ...patch }) : item);
       return { browserDownloads, ...global.DownloadLifecycle.summarize({ ...previous, browserDownloads }) };
     });
   }
