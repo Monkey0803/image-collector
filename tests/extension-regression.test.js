@@ -26,7 +26,7 @@ test('release metadata is aligned with the 3.8.0 milestone', () => {
   const milestone = todo.split('## 3.1.0 asset management and deduplication')[1].split('## 3.2.0 release quality and validation')[0];
   assert.doesNotMatch(milestone, /- \[ \]/);
   assert.match(todo, /## 3\.0\.0 multi-page collection workflows/);
-  assert.match(read('README.md'), /current webpage or multiple tabs/);
+  assert.match(read('README.en.md'), /current webpage or multiple tabs/);
   // The title of the acceptance log drifted to 3.2.2 while the file already carried
   // 3.3.x records, because nothing checked it. Keep it pinned to the manifest.
   const qaTitle = read('QA.md').split('\n')[0];
@@ -205,7 +205,7 @@ test('milestone checklists stay in sync across languages and ship their delivera
     if (closed) assert.equal(tally(chinese).unfinished, 0, `${heading} is released and must stay closed`);
   }
   assert.equal(fs.existsSync('scripts/package-extension.sh'), true, 'the packaging script must exist');
-  assert.match(read('README.md'), /scripts\/package-extension\.sh/);
+  assert.match(read('docs/development.md'), /scripts\/package-extension\.sh/);
 });
 
 test('metadata inspection covers the scan ceiling instead of stopping at 300', () => {
@@ -285,39 +285,61 @@ test('background actions without a visible surface report failures', () => {
   assert.match(popup, /actionDidNotComplete/);
 });
 
-test('README Chinese and English halves stay in sync', () => {
-  // 3.3.0: the two halves drifted apart repeatedly — the English side lost whole
-  // groups and the Chinese side accumulated English headings, bullets, and whole
-  // blocks. Structure and language purity are what must stay aligned; the two
-  // halves legitimately use different mixes of bullets and prose inside a group.
-  const readme = read('README.md');
-  const [chinese, english] = readme.split(/^## English$/m);
-  assert.ok(chinese && english, 'README.md must keep a top-level English half');
-  const sections = (text) => text.split(/^### /m).slice(1).map((part) => part.slice(part.indexOf('\n')));
-  const zh = sections(chinese);
-  const en = sections(english);
-  assert.ok(zh.length > 0, 'README must document its sections');
-  assert.equal(zh.length, en.length, `README section count differs: ${zh.length} vs ${en.length}`);
-  const count = (text, pattern) => (text.match(pattern) || []).length;
-  zh.forEach((body, index) => {
-    const position = index + 1;
-    assert.equal(count(body, /^#### /gm), count(en[index], /^#### /gm), `sub-section count differs in section ${position}`);
-    assert.equal(count(body, /^\d+\. /gm), count(en[index], /^\d+\. /gm), `numbered steps differ in section ${position}`);
-    assert.equal(count(body, /^```/gm), count(en[index], /^```/gm), `code fences differ in section ${position}`);
-  });
-  // A section written in the wrong half is the failure mode that started this cleanup.
-  const isChineseEntry = (line) => /[\u4e00-\u9fff]/.test(line);
-  const entries = (bodies, pattern) => bodies.flatMap((body) => body.match(pattern) || []);
-  const leakedIntoEnglish = entries(en, /^\s*(?:- .*|#### .*)$/gm)
-    .filter(isChineseEntry)
-    // the language-switch button label `中` is a literal UI string, not leaked prose
-    .filter((line) => !/`EN` \/ `中`/.test(line));
-  assert.deepEqual(leakedIntoEnglish, [], 'the English half must not contain Chinese entries');
-  const leakedIntoChinese = entries(zh, /^\s*(?:- .*|#### .*)$/gm)
-    .filter((line) => !isChineseEntry(line))
-    // format names are intentionally identical in both halves
-    .filter((line) => !/^- (JPEG|PNG|WEBP|AVIF)$/.test(line.trim()));
-  assert.deepEqual(leakedIntoChinese, [], 'the Chinese half must not contain English entries');
+const documentationPairs = ['README', 'docs/guide', 'docs/development']
+  .map((base) => [base + '.md', base + '.en.md']);
+
+test('Chinese and English documentation stays aligned across separate files', () => {
+  for (const [zh, en] of documentationPairs) {
+    const structure = (file) => {
+      const body = read(file);
+      const other = file === zh ? en : zh;
+      const switchTarget = path.basename(other);
+      assert.ok(body.includes(`](${switchTarget})`) || body.includes(`href="${switchTarget}"`), `${file} must link to ${other}`);
+      assert.doesNotMatch(body, /your-repository-url|git init/);
+      const entries = body.replace(/```[\s\S]*?```/g, '').match(/^(?:#{2,}|-|\d+\.) .+$/gm) || [];
+      assert.ok(entries.length, file);
+      for (const line of entries) {
+        assert.equal(/[\u4e00-\u9fff]/.test(line), file === zh, `${file}: ${line}`);
+      }
+      return body.match(/^(?:#+ |\d+\. |\| |- |```\w*|<summary>)/gm);
+    };
+    assert.deepEqual(structure(zh), structure(en), zh);
+  }
+});
+
+test('documentation links and local section anchors resolve', () => {
+  for (const file of [...documentationPairs.flat(), 'SECURITY.md']) {
+    for (const [, url] of read(file).matchAll(/(?:\]\(|(?:src|href)=")([^"\s)]+)/g)) {
+      if (/^https?:/.test(url)) continue;
+      const [relative, anchor] = url.split('#');
+      const target = relative ? path.join(path.dirname(file), relative) : file;
+      assert.ok(fs.existsSync(target), `${file}: ${url}`);
+      if (anchor) {
+        const headings = [...read(target).matchAll(/^#+ (.+)$/gm)];
+        assert.ok(headings.some(([, title]) => title.toLowerCase().replaceAll(' ', '-') === anchor), url);
+      }
+    }
+  }
+});
+
+test('both homepages show localized screenshots and link to the release', () => {
+  for (const [index, file] of documentationPairs[0].entries()) {
+    const body = read(file);
+    assert.ok(body.includes('https://github.com/Monkey0803/image-collector/releases/latest'));
+    for (const view of ['page', 'library', 'tasks', 'preview', 'batch', 'profile']) {
+      const image = `docs/images/${view}-${index ? 'en' : 'zh'}.png`;
+      assert.ok(body.includes(`src="${image}"`), image);
+      const { width, height } = pngDimensions(image);
+      assert.ok(width > 0 && height > width, image);
+    }
+  }
+});
+
+test('security guide explains all declared permissions', () => {
+  const security = read('SECURITY.md');
+  for (const permission of [...manifest.permissions, ...manifest.host_permissions]) {
+    assert.ok(security.includes('| `' + permission + '` |'), permission);
+  }
 });
 
 test('every t() key is defined in both languages', () => {
@@ -396,12 +418,8 @@ test('cache write failures are recorded and surfaced', () => {
   assert.doesNotMatch(worker, /mime: contentType, cacheState: 'cached' \}\)\.catch\(\(\) => \{\}\);\n\s*const filename/);
 });
 
-test('the README project structure lists every top-level path', () => {
-  // 3.3.1: .github/ arrived with the CI work but was never documented, and nothing
-  // compared the tree against the repository. Both halves must list the same paths.
-  const readme = read('README.md');
-  const [chinese, english] = readme.split(/^## English$/m);
-  assert.ok(chinese && english, 'README.md must keep a top-level English half');
+test('both developer guides list every top-level path', () => {
+  const [chinese, english] = documentationPairs[2].map(read);
   const treeOf = (half) => {
     const blocks = [...half.matchAll(/```text\n([\s\S]*?)```/g)].map((match) => match[1]);
     return blocks.find((block) => block.includes('manifest.json')) || '';
@@ -419,7 +437,7 @@ test('the README project structure lists every top-level path', () => {
     const pattern = new RegExp(`[├└]── ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/?(\\s|$)`);
     return !pattern.test(treeOf(chinese)) || !pattern.test(treeOf(english));
   });
-  assert.deepEqual(missing, [], 'these top-level paths are missing from a README project structure');
+  assert.deepEqual(missing, [], 'these top-level paths are missing from a developer guide project structure');
 });
 
 test('startup failures are surfaced instead of leaving the panel inert', () => {
