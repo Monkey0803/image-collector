@@ -80,3 +80,20 @@ test('late old-document media response cannot repopulate the new page', () => {
   s.observeVideoRequest(request, 'response');
   assert.equal(s.getSniffedVideos(1).length, 0);
 });
+
+test('Weibo TV navigation drops the outgoing player and late ranges but permits return and other tabs', () => {
+  const scope = require('../media-core').createWeiboVideoScope();
+  const first = 'https://weibo.com/tv/show/1034:123';
+  const second = 'https://weibo.com/tv/show/1034:456';
+  const old = { url: 'https://a.video.weibocdn.com/a.mp4?token=old' };
+  const late = { url: 'https://b.video.weibocdn.com/a.mp4?token=new' };
+  const next = { url: 'https://b.video.weibocdn.com/b.mp4' };
+  const photo = { url: 'https://example.org/photo.jpg' };
+  assert.deepEqual(scope.filter(1, first, [old]), [old]);
+  assert.deepEqual(scope.filter(1, second, [old, photo]), [photo]);
+  assert.deepEqual(scope.filter(1, second + '?mid=123', [late, next]), [next]);
+  assert.deepEqual(scope.filter(2, second, [old]), [old]);
+  assert.deepEqual(scope.filter(1, first, [old, next]), [old]);
+  scope.remove(1);
+  assert.deepEqual(scope.filter(1, first, [next]), [next]);
+});

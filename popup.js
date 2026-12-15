@@ -95,6 +95,7 @@ const state = {
   themeMode: 'auto',
   compactMode: false,
   videoSniffEnabled: false,
+  weiboVideos: MediaCore.createWeiboVideoScope(),
   sniffedVideos: [],
   sniffLoading: false
 };
@@ -665,7 +666,10 @@ chrome.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
   if (tabId === browserTextScaleTabId && changeInfo.status === 'complete') syncBrowserTextScale(tabId).catch(() => {});
   if (interactionReady && tabId === state.tabId && (changeInfo.status === 'complete' || changeInfo.url) && state.view === 'page' && state.tabScope === 'current') scanPage();
 });
-chrome.tabs?.onRemoved?.addListener(() => refreshTabList().catch(() => {}));
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  state.weiboVideos.remove(tabId);
+  refreshTabList().catch(() => {});
+});
 chrome.tabs?.onZoomChange?.addListener((changeInfo) => {
   if (changeInfo?.tabId === browserTextScaleTabId) applyBrowserTextScale(changeInfo.newZoomFactor);
 });
@@ -1875,7 +1879,7 @@ async function toggleVideoSniffing() {
   showToast(t(state.videoSniffEnabled ? 'videoSniffEnabled' : 'videoSniffDisabled'), { kind: 'success' });
 }
 
-async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRecords.map((page) => ({ id: page.tabId })) : [{ id: state.tabId }]) {
+async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRecords.map((page) => ({ id: page.tabId, url: page.pageUrl })) : [{ id: state.tabId }]) {
   const scanId = state.scanId;
   const tabId = state.tabId;
   const requestId = (state.sniffRequestId || 0) + 1;
@@ -1889,8 +1893,12 @@ async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRec
     const responses = await Promise.all(ids.map((id) => chrome.runtime.sendMessage({ type: 'getSniffedVideos', tabId: id })));
     if (!current()) return;
     const pages = new Map(tabs.map((tab) => [tab.id, tab.url]));
-    state.sniffedVideos = responses.flatMap((response, index) => (Array.isArray(response?.videos) ? response.videos : []).filter((video) => video.tabId === ids[index] &&
-      (!video.pageUrl || !pages.get(video.tabId) || video.pageUrl.split('#')[0] === pages.get(video.tabId).split('#')[0])));
+    state.sniffedVideos = responses.flatMap((response, index) => {
+      const id = ids[index], pageUrl = pages.get(id);
+      const videos = (Array.isArray(response?.videos) ? response.videos : []).filter(video => video.tabId === id &&
+        (!video.pageUrl || !pageUrl || video.pageUrl.split('#')[0] === pageUrl.split('#')[0]));
+      return pageUrl ? state.weiboVideos.filter(id, pageUrl, videos) : videos;
+    });
   } catch { if (current()) state.sniffedVideos = []; }
   if (!current()) return;
   state.sniffLoading = false;
@@ -3653,6 +3661,8 @@ async function scanPage(options = {}) {
           continueScan: true, known: state.images.filter((item) => item.tabId === tab.id || item.tabIds?.includes(tab.id)).map((item) => item.url)
         } : {};
         const result = await scanOneTab(tab, scanId, quiet, index, extra);
+        if (scanId !== state.scanId) return;
+        result.images = state.weiboVideos.filter(tab.id, tab.url, result.images);
         for (const reason of result.reasons) reasons.add(reason);
         pageResults.push(result);
         duplicateCount += result.duplicateCount;

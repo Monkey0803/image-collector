@@ -206,7 +206,32 @@
     if (/^(network|timeout|http-5|server_down)/.test(value)) return 'network';
     return 'other';
   }
-  const api = Object.freeze({ extractMetaMedia, failureReason, chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
+  // Weibo changes the TV route before replacing its player. The old signed
+  // URL can reappear in both the DOM and a fresh range request on the new page.
+  function createWeiboVideoScope() {
+    const tabs = new Map();
+    function filter(tabId, pageUrl, items) {
+      const route = /^https?:\/\/(?:[\w-]+\.)*weibo\.com\/tv\/show\/([^?#/]+)/i.exec(pageUrl)?.[1];
+      if (!route) { tabs.delete(tabId); return items; }
+      let state = tabs.get(tabId);
+      if (state?.route !== route) {
+        state = { route, current: new Set(), previous: state?.current || new Set() };
+        tabs.set(tabId, state);
+      }
+      return items.filter(item => {
+        if (!isVideoRecord(item)) return true;
+        let path;
+        try { path = new URL(item.url).pathname; } catch { return true; }
+        if (!/\.(?:mp4|m4v|mov|m3u8|mpd)$/i.test(path)) return true;
+        if (state.previous.has(path)) return false;
+        state.current.add(path);
+        return true;
+      });
+    }
+    return { filter, remove: id => tabs.delete(id) };
+  }
+
+  const api = Object.freeze({ createWeiboVideoScope, extractMetaMedia, failureReason, chooseVideoVariant, isSeparateMetaTrackUrl, extractMetaVideos, needsReferrerFetch, normalizeMediaUrl, normalizeSimilarityThreshold, downloadDescriptor, downloadOptions, retryDescriptors, failureItems, VIDEO_FORMATS, STREAM_FORMATS, candidates, formatFromUrl, isVideoRecord, isInstagramCdnUrl, isAudioTrackUrl });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaCore = api;
 })(globalThis);
