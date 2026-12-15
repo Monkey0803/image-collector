@@ -40,7 +40,14 @@
       if (!node || typeof node !== 'object' || seen.has(node)) continue;
       seen.add(node);
       const tweetId = node.legacy?.id_str || (node.__typename === 'Tweet' ? node.rest_id : '');
-      if (status && tweetId && String(tweetId) !== status) continue;
+      if (status && tweetId) {
+        if (String(tweetId) !== status) continue;
+        // A quoted post may own the only video shown by the requested post.
+        const own = node.legacy?.extended_entities?.media || node.legacy?.entities?.media;
+        const quoted = node.quoted_status_result?.result || node.legacy?.quoted_status;
+        const media = extractMedia([own, quoted]);
+        if (media.length) return media.map(item => ({ ...item, statusId: status }));
+      }
       if (node.type === 'photo') {
         const url = mediaUrl(node.media_url_https || node.media_url, 'photo');
         if (url) found.set(url, { url, type: 'photo', width: Number(node.original_info?.width) || 0, height: Number(node.original_info?.height) || 0 });

@@ -1905,9 +1905,10 @@ async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRec
 function mergeSniffedVideosIntoResults() {
   if (!Array.isArray(state.images) || !Array.isArray(state.sniffedVideos) || !state.sniffedVideos.length) return;
   const existing = new Set(state.images.map((image) => image.url));
+  const scopedTabs = new Set(state.images.filter(image => image.xPostMedia).map(image => image.tabId));
   const additions = [];
   for (const video of state.sniffedVideos) {
-    if (!video?.url || existing.has(video.url)) continue;
+    if (!video?.url || existing.has(video.url) || scopedTabs.has(video.tabId)) continue;
     existing.add(video.url);
     const format = video.kind === 'manifest'
       ? (/mpl|dash|\.mpd/i.test(video.format || '') ? 'mpd' : 'm3u8')
@@ -3580,7 +3581,8 @@ async function scanOneTab(tab, scanId, quiet, pageIndex, extra = {}) {
     partial = partial || Boolean(!Array.isArray(payload) && payload.partial);
     rawImages.forEach((image) => images.push({ ...image, pageUrl: tab.url || '', pageTitle: tab.title || '', tabId: tab.id, pageIndex }));
   }
-  return { tabId: tab.id, pageUrl: tab.url || '', pageTitle: tab.title || '', images, duplicateCount, skipped, partial, reasons: [...reasons] };
+  const scoped = images.filter(image => image.xPostMedia && !image.iframe);
+  return { tabId: tab.id, pageUrl: tab.url || '', pageTitle: tab.title || '', images: scoped.length ? scoped : images, duplicateCount, skipped, partial, reasons: [...reasons] };
 }
 
 async function scanPage(options = {}) {
@@ -3687,7 +3689,10 @@ async function scanPage(options = {}) {
     state.scanStats = { ...state.scanStats, discovered: merged.size, duplicates: state.duplicateCount, skipped: skippedCount, partial: partialScan, reasons: [...reasons] };
     const discovered = [...merged.values()].map((image, index) => ({ ...image, format: image.format || 'other', id: `${index}-${image.url}`, index }));
     if (samePages) {
-      const combined = new Map(state.images.map((image) => [image.url, image]));
+      // Drop provisional DOM and network hits once X resolves the actual post.
+      const resolved = new Set(discovered.filter(image => image.xPostMedia).map(image => image.tabId));
+      const combined = new Map(state.images.filter(image => !resolved.has(image.tabId) || image.xPostMedia ||
+        image.tabIds?.some(id => !resolved.has(id))).map(image => [image.url, image]));
       discovered.forEach((image) => {
         const previous = combined.get(image.url);
         combined.set(image.url, previous ? { ...previous, ...image, id: previous.id, index: previous.index } : image);
@@ -4037,6 +4042,10 @@ async function collectPageImages(options = {}) {
   const adapterIdsFor = (element) => activeAdapters.filter((adapter) => {
     try { return Boolean(element?.matches?.(adapter.selector) || element?.closest?.(adapter.selector)); } catch { return false; }
   }).map((adapter) => adapter.id);
+  const xStatus = /(^|\.)(x|twitter)\.com$/.test(pageHost) && !includeSelectors.length && !scanRules.excludeSelectors.length
+    ? /\/status\/(\d+)/.exec(location.href)?.[1] : '';
+  const postMedia = xStatus ? (globalThis.__imageCollectorXMedia || []).filter(item =>
+    item.statusId === xStatus && item.pageUrl && new URL(item.pageUrl).pathname === new URL(location.href).pathname) : [];
   const social = /(^|\.)(weibo\.com|weibo\.cn|x\.com|twitter\.com|instagram\.com|facebook\.com)$/.test(pageHost);
   const excluded = (element) => matchesAny(element, scanRules.excludeSelectors) || (social && !includeSelectors.length &&
     matchesAny(element, ['[data-testid^="UserAvatar"]', '[data-testid="sidebarColumn"]', '[role="navigation"]', '[data-testid="recommendations"]', '[class~="avatar"]']));
@@ -4127,6 +4136,7 @@ async function collectPageImages(options = {}) {
 
   let skippedCount = 0;
   const add = (rawUrl, width, height, source, alt = '', options = {}) => {
+    if (postMedia.length && !options.xPostMedia) return;
     if (candidateLimit && found.length >= candidateLimit) { reasons.add('limit'); skippedCount += 1; return; }
     const url = MediaCore.normalizeMediaUrl(normalizeUrl(rawUrl));
     if (!url || MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) { skippedCount += 1; return; }
@@ -4149,6 +4159,7 @@ async function collectPageImages(options = {}) {
       candidateUrls: [...new Set((options.candidateUrls || [url]).map(normalizeUrl).filter(Boolean))].slice(0, 12),
       originalCandidates: [...new Set((options.originalCandidates || [options.original ? url : null]).map(normalizeUrl).filter(Boolean))].slice(0, 12),
       sourceElement: options.sourceElement || '',
+      xPostMedia: Boolean(options.xPostMedia),
       iframe: window.self !== window.top,
       cacheState: 'unknown',
       format: options.format || formatFromUrl(url),
@@ -4410,12 +4421,12 @@ async function collectPageImages(options = {}) {
   // The response cache survives delayed/virtualized DOM rendering and contains
   // complete variants, whereas MSE timing records may contain only chunks.
   if (/(^|\.)(x|twitter)\.com$/.test(pageHost) && !includeSelectors.length && !scanRules.excludeSelectors.length) {
-    for (const item of globalThis.__imageCollectorXMedia || []) {
+    for (const item of postMedia.length ? postMedia : globalThis.__imageCollectorXMedia || []) {
       if (expired()) break;
       if (item.pageUrl && new URL(item.pageUrl).pathname !== new URL(location.href).pathname) continue;
       const video = item.type === 'video';
       add(item.url, item.width, item.height, video ? 'VIDEO' : 'IMG', video ? animatedLabel : '', {
-        quality: 11000, original: !video, sizeFromElement: !item.width || !item.height,
+        quality: 11000, xPostMedia: postMedia.length > 0, original: !video, sizeFromElement: !item.width || !item.height,
         videoMedia: video, videoSniffed: video, sniffKind: video ? item.kind : '', sniffPlatform: video ? 'twitter' : ''
       });
     }

@@ -326,3 +326,18 @@ test('picture lazy source, density variants, original size and CSS URL with pare
   assert.ok(result.images[0].candidateUrls.includes('https://example.org/small.jpg'));
   assert.ok(result.images.every((entry) => !entry.dimensionsResolved));
 });
+
+test('confirmed X post drops recommendations, timing hits and icons, retaining quoted video', async () => {
+  const pageUrl = 'https://x.com/example/status/123';
+  const photo = { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/primary.jpg' };
+  const video = { type: 'video', video_info: { variants: [{ url: 'https://video.twimg.com/clip.mp4' }] } };
+  const media = require('../x-media-core').extractMedia({
+    __typename: 'Tweet', rest_id: '123', legacy: { extended_entities: { media: [photo] } },
+    quoted_status_result: { result: { __typename: 'Tweet', rest_id: '456', legacy: { extended_entities: { media: [video] } } } }
+  }, pageUrl).map(item => ({ ...item, pageUrl }));
+  media.push({ type: 'photo', url: 'https://pbs.twimg.com/media/unrelated.jpg', pageUrl });
+  const src = 'https://example.com/icon16.png';
+  const result = await runCollector(['https://video.twimg.com/recommendation.mp4'], { hostname: 'x.com', pageUrl, media,
+    images: [{ src, currentSrc: src, getAttribute: () => null, closest: () => null }] });
+  assert.deepEqual(Array.from(result.images, image => image.url), ['https://pbs.twimg.com/media/primary?format=jpg&name=orig', video.video_info.variants[0].url]);
+});

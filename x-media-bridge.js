@@ -24,7 +24,11 @@
       } catch { continue; }
       const media = { url, pageUrl: location.href, type: item.type, kind: /\.m3u8(?:\?|$)/i.test(url) ? 'manifest' : 'direct',
         width: Math.max(0, Math.min(100000, Number(item.width) || 0)), height: Math.max(0, Math.min(100000, Number(item.height) || 0)) };
-      if (!cache.has(url)) fresh.push(media);
+      const status = /\/status\/(\d+)/.exec(route)?.[1];
+      if (status && item.statusId === status) media.statusId = status;
+      const previous = cache.get(url);
+      if (previous?.statusId && !media.statusId) continue;
+      if (!previous || previous.statusId !== media.statusId) fresh.push(media);
       cache.set(url, media);
     }
     while (cache.size > 1000) cache.delete(cache.keys().next().value);
