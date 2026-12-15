@@ -91,7 +91,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
       assert.deepEqual(errors, []);
       return;
     }
-    if (['public', 'social', 'facebook-alternate'].includes(process.env.COLLECTOR_QA_FOCUS)) {
+    if (['public', 'social', 'facebook', 'facebook-alternate'].includes(process.env.COLLECTOR_QA_FOCUS)) {
       await verifyPublicSamples({ page, context, output });
       return;
     }

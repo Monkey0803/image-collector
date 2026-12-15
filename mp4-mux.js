@@ -124,6 +124,75 @@
     const top = boxes(bytes);
     if (!top.some((item) => item.type === 'moov') || !top.some((item) => item.type === 'mdat')) throw new Error('Incomplete MP4: missing initialization or media data');
   }
+  // Some Facebook progressive MP4s list AudioSpecificConfig as a one-tick
+  // sample before the first real AAC frame. Keep mdat and all offsets stable.
+  function repairFacebookAac(bytes, url) {
+    let host;
+    try { host = new URL(url).hostname; } catch { return false; }
+    if (!/(^|\.)fbcdn\.net$/i.test(host)) return false;
+    // Unknown nested box layouts must not break otherwise playable downloads.
+    try { return removeAacConfigSample(bytes); } catch { return false; }
+  }
+  function removeAacConfigSample(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const read = (offset) => view.getUint32(offset);
+    const child = (parent, type, skip = 0) => parent && boxes(bytes, parent.data + skip, parent.end).find(b => b.type === type);
+    const top = boxes(bytes);
+    const movie = top.find(b => b.type === 'moov');
+    if (!movie || top.some(b => b.type === 'moof')) return false;
+    for (const track of boxes(bytes, movie.data, movie.end).filter(b => b.type === 'trak')) {
+      const media = child(track, 'mdia');
+      const handler = child(media, 'hdlr');
+      if (!handler || handler.end - handler.data < 12 || read(handler.data + 8) !== 0x736f756e) continue; // soun
+      const table = child(child(media, 'minf'), 'stbl');
+      if (!table) continue;
+      const parts = boxes(bytes, table.data, table.end);
+      if (parts.some(b => !['stsd','stts','stsc','stsz','stco','sgpd','sbgp','free'].includes(b.type))) continue;
+      const get = type => parts.find(b => b.type === type);
+      const desc = get('stsd');
+      if (!desc || desc.end - desc.data < 8 || read(desc.data + 4) !== 1) continue;
+      const entry = child(desc, 'mp4a', 8);
+      if (!entry || entry.end - entry.data < 28 || view.getUint16(entry.data + 8) !== 0) continue;
+      const esds = child(entry, 'esds', 28);
+      const sizes = get('stsz'), times = get('stts'), runs = get('stsc'), offsets = get('stco');
+      const valid = (b, stride, min, header = 8) => b && b.end - b.data >= header + min * stride &&
+        read(b.data) === 0 && b.end - b.data === header + read(b.data + header - 4) * stride;
+      if (!esds || !valid(sizes, 4, 2, 12) || !valid(times, 8, 2) || !valid(runs, 12, 2) || !valid(offsets, 4, 2)) continue;
+      const count = read(sizes.data + 8), start = read(offsets.data + 8);
+      if (read(sizes.data + 4) !== 0 || read(sizes.data + 12) !== 2 || read(sizes.data + 16) <= 2 ||
+          read(times.data + 8) !== 1 || read(times.data + 12) !== 1 || read(times.data + 16) !== 1 ||
+          read(times.data + 20) !== 1024 || ![1,2,1,2,1,1].every((v,i) => read(runs.data + 8 + i * 4) === v) ||
+          !top.some(b => b.type === 'mdat' && start >= b.data && start + 2 + read(sizes.data + 16) <= b.end)) continue;
+      // DecoderSpecificInfo tag, length 2 in short or four-byte descriptor encoding.
+      let match = false;
+      for (let i = esds.data + 4; i + 3 < esds.end; i++) {
+        if (bytes[i] !== 5) continue;
+        let pos = i + 1;
+        while (pos < i + 4 && bytes[pos] === 0x80) pos++;
+        if (pos + 2 < esds.end && bytes[pos] === 2 && view.getUint16(pos + 1) === view.getUint16(start)) match = true;
+      }
+      const groups = parts.filter(b => b.type === 'sbgp');
+      if (!match || groups.some(b => !valid(b, 8, 1, 12) || read(b.data + 8) !== 1 || read(b.data + 12) !== count)) continue;
+
+      const updated = parts.map(b => {
+        const remove = b === sizes ? 4 : b === times ? 8 : b === runs ? 12 : 0;
+        const header = b === sizes ? 12 : 8;
+        const data = join([bytes.subarray(b.data, b.data + header), bytes.subarray(b.data + header + remove, b.end)]);
+        const out = new DataView(data.buffer);
+        if (remove) out.setUint32(header - 4, read(b.data + header - 4) - 1);
+        if (b === runs) out.setUint32(8, 1);
+        if (b === times) out.setUint32(12, 1025); // preserve track duration and subsequent timestamps
+        if (b === offsets) out.setUint32(8, start + 2);
+        if (b.type === 'sbgp') out.setUint32(12, count - 1);
+        return box(b.type, [data]);
+      });
+      const replacement = join([...updated, box('free', [new Uint8Array(16)])]);
+      if (replacement.length !== table.end - table.data) continue;
+      bytes.set(replacement, table.data);
+      return true;
+    }
+    return false;
+  }
   function splitFile(bytes) {
     const top = boxes(bytes);
     const first = top.findIndex(item => item.type === 'moof');
@@ -134,7 +203,7 @@
     if (moov.end > top[first].start) throw new Error('Invalid MP4 initialization order');
     return {init:bytes.slice(0,moov.end),segments:[bytes.slice(moov.end)]};
   }
-  const api = { mergeTracks, assertCompleteFile, splitFile };
+  const api = { mergeTracks, assertCompleteFile, repairFacebookAac, splitFile };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.Mp4Mux = api;
 })(globalThis);

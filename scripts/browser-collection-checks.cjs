@@ -261,7 +261,7 @@ async function verifyPublicSamples({ page, context, output }) {
   await page.evaluate(() => switchView('tasks'));
   const alternate = process.env.COLLECTOR_QA_FOCUS === 'facebook-alternate';
   for (const url of samples) {
-    if (alternate && !url.includes('facebook.com')) continue;
+    if ((alternate || process.env.COLLECTOR_QA_FOCUS === 'facebook') && !url.includes('facebook.com')) continue;
     if (process.env.COLLECTOR_QA_FOCUS === 'social' && url.includes('youtube.com')) continue;
     const tab = await context.newPage();
     const row = { url };

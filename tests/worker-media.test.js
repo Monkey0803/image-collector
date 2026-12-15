@@ -80,7 +80,7 @@ test('video fetch applies the video deadline to the controller used by the actua
   const requests = [];
   const job = { controllers: new Set() };
   let id = 0;
-  const context = { MediaCore, isVideoMediaRecord: MediaCore.isVideoRecord, MIME_EXTENSIONS: {'video/mp4':'.mp4'}, Mp4Mux: { assertCompleteFile() {} }, AbortController, Set, Uint8Array,
+  const context = { MediaCore, isVideoMediaRecord: MediaCore.isVideoRecord, MIME_EXTENSIONS: {'video/mp4':'.mp4'}, Mp4Mux: { assertCompleteFile() {}, repairFacebookAac() {} }, AbortController, Set, Uint8Array,
     IMAGE_REQUEST_TIMEOUT_MS: 15000, VIDEO_FETCH_TIMEOUT_MS: 60000, VIDEO_FETCH_MAX_BYTES: 1000000,
     setTimeout: (fn, ms) => { const key = ++id; timers.set(key, { fn, ms }); return key; },
     clearTimeout: (key) => timers.delete(key), prepareImageRequest: async () => {},

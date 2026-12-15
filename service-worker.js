@@ -783,7 +783,10 @@ async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs 
     if (!cached?.blob || cached.blob.size > maxBytes) return null;
     const data = new Uint8Array(await cached.blob.arrayBuffer());
     assertActive();
-    if (isVideoMediaRecord(image) && cached.mime === 'video/mp4') Mp4Mux.assertCompleteFile(data);
+    if (isVideoMediaRecord(image) && cached.mime === 'video/mp4') {
+      Mp4Mux.assertCompleteFile(data);
+      Mp4Mux.repairFacebookAac(data, cached.sourceUrl || image.url);
+    }
     return { url: cached.sourceUrl || image.url, contentType: cached.mime || cached.blob.type, data };
   }
   if (image.offlineRestored || typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -849,7 +852,10 @@ async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs =
         if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new Error('Image exceeds ZIP size limit');
         const data = await readResponseBytes(response, maxBytes);
         const effectiveMime = mediaResponseMime(image, url, contentType);
-        if (/^video\/(?:mp4|quicktime)$/.test(effectiveMime || '')) Mp4Mux.assertCompleteFile(data);
+        if (/^video\/(?:mp4|quicktime)$/.test(effectiveMime || '')) {
+          Mp4Mux.assertCompleteFile(data);
+          Mp4Mux.repairFacebookAac(data, url);
+        }
         const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
         if (isVideoMediaRecord(image) && range && (Number(range[1]) !== 0 || Number(range[2]) + 1 !== Number(range[3]))) throw new Error('Incomplete media byte range');
         return { url, contentType, data };
