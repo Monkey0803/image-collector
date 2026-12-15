@@ -76,6 +76,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install media tools for browser downloads
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
       - name: Configure isolated browser paths
         run: |
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/collector-browser-tools/node_modules/playwright" >> "$GITHUB_ENV"

@@ -4,8 +4,8 @@
 
 - [x] 回收站连续操作、批次保存和手动继续、失败筛选与重试、下载方案和路径预览。
 - [x] 社交媒体候选归属、视频规格与完整性检查、动态扫描与当前站点规则预览。
-- [ ] 排查 Facebook Reel 默认高清样本 AAC 解码错误。当前备用来源已通过实测。
-- [ ] 补齐四站真站相册、登录状态、站内切换、自然过期与限流场景，见[验收记录](docs/qa/2026-12-14-3.8.0/README.md)。
+- [x] Facebook 默认高清样本音轨修复，微博和 X 登录态下载解码通过，见[复验记录](docs/qa/2026-12-15-media.md)。
+- [ ] 补齐其他真站相册、站内切换、自然过期与限流场景，见[验收记录](docs/qa/2026-12-14-3.8.0/README.md)。
 - [ ] 远端 CI 复验及正式发布。
 
 ## P1–P2 采集与数据安全（2026-12-03，未发布）
@@ -41,7 +41,7 @@
 
 本文档记录当前 `3.8.0` 及后续版本的功能计划。已完成的任务使用 `[x]` 标记；未勾选项表示待开发或待验证内容。
 
-最后更新：2026-12-14
+最后更新：2026-12-15
 
 ## P1 / P2 可靠性与性能改进（2026-12-02，未发布）
 
@@ -207,7 +207,7 @@
 
 This document tracks the current `3.8.0` release and future versions. Completed items use `[x]`; unchecked items are planned or still need verification.
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## Current status
 

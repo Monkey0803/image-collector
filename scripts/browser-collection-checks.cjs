@@ -133,9 +133,11 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
       assert.equal(task.images[0].sniffKind, 'manifest');
       const file = path.join(output, `p2-pasted-${extension}.mp4`); fs.writeFileSync(file, bytes);
       const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', file], { encoding: 'utf8' });
+      if (probe.error) throw probe.error;
       assert.equal(probe.status, 0, probe.stderr); const info = JSON.parse(probe.stdout);
       assert.ok(info.streams.some((item) => item.codec_type === 'video')); assert.ok(info.streams.some((item) => item.codec_type === 'audio'));
       const decode = spawnSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0', '-f', 'null', '-'], { encoding: 'utf8' });
+      if (decode.error) throw decode.error;
       assert.equal(decode.status, 0, decode.stderr); assert.equal(decode.stderr, '');
       streamEvidence.push({ type: extension, bytes: bytes.length, audioVideoDecoded: true });
     }
