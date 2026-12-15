@@ -4,6 +4,14 @@
 
 On a page with images, click the toolbar icon. Select one item and check that the download button shows one before trying a batch. The page context menu also lets you scan, download or favorite an image, save to an existing collection or download a recognized video.
 
+## Browse photos
+
+Current and Library use masonry by default. Use the grid icon to switch to square tiles and back. Both views share layout, thumbnail size and file information preferences on this device.
+
+- The More button beside the site opens scan statistics, capture scope, pasted links, site rules and video detection.
+- Select the magnifier beside the result count to search. Select it again to clear and close search. The sliders button offers thumbnail size, file information, sorting, selection and export tools.
+- Hover over a photo or focus it with Tab to select at top left, star at top right or download at bottom right. Touch devices show the controls directly. Use the edit icon on a library photo for tags and collections, or the sliders above the gallery for filters, organization and data management.
+
 ## Choose what to collect
 
 | Entry | Action | When to use it |
@@ -30,6 +38,8 @@ Incremental scans on the same page retain selections and reuse unchanged metadat
 
 ## Filter, select and preview
 
+- **Choose in preview**　Select, deselect or star photos in the preview footer. Use the arrow keys to cycle through the results. Press Esc to return to the last photo viewed. Click the zoom percentage to reset and More to open media details.
+- **Filters**　Choose an orientation in Filters. Expand More filters for presets, dimensions, size, format and source.
 - **Quick filters**　Find originals, large images (long edge at least 1920 pixels), animations, videos or unsaved items. Original candidates may fall back when unavailable. Format filters include JPEG, PNG, WebP, AVIF and other types.
 - **Detailed filters**　Adjust both ends of width and height ranges and combine file size, aspect ratio, source and original filters. Sources include IMG, CSS, posters and custom rules. Unknown dimensions cannot match a specific aspect ratio. A minimum file size excludes unknown sizes. Clear filters if no items match.
 - **Search and sort**　Search by filename, domain, URL or format. Sort by page order, width, height, area or name. Library search also covers descriptions and tags, with size and update-time sorting.
@@ -44,16 +54,22 @@ Use the lower-right card action for a single item. The footer downloads all matc
 
 ### Profiles and formats
 
-1. Choose Files or ZIP and expand download settings. Chrome’s downloads folder is used by default. You can request a save dialog and choose automatic renaming, overwriting or prompting for conflicts.
+1. Open More beside Download to choose Files or ZIP and review estimated skips and known source sizes. Expand Profiles and advanced options for formats and naming. Chrome’s downloads folder is used by default. You can request a save dialog and choose automatic renaming, overwriting or prompting for conflicts.
 2. Keep original stills or convert to PNG, JPEG or WebP and scale down proportionally by long edge. JPEG fills transparency with white. Recognized GIF, APNG and animated WebP or AVIF remain in their original format.
 3. Configure naming and date folders in advanced settings. ZIP layouts group by site, format, page, date or supported combinations. Duplicate page names receive a sequence number.
 4. Save a new profile with a unique name. Select and apply it next time, rename it or delete it. Deletion keeps current settings.
 
-### Filename templates
+### File naming
+
+Smart naming keeps descriptive names. For generic names and random IDs it combines the site, description, resolution and a short ID, for example `X_Sunset_1320x1544_a8c2.mp4`. The date replaces missing descriptions. Unknown dimensions are omitted. Select Original name to turn this off. Existing custom templates remain active.
+
+Custom templates support the following fields.
 
 | Variable | Meaning |
 | --- | --- |
-| `{name}` | Original name without extension, the default template |
+| `{name}` | Original name without extension |
+| `{site}` / `{title}` | Source site and description |
+| `{resolution}` / `{id}` | Output dimensions and four-character media ID |
 | `{filename}` | Filename including extension |
 | `{domain}` / `{format}` | Media domain and format |
 | `{width}` / `{height}` | Width and height |
@@ -91,16 +107,16 @@ Offline backups allow 120 MiB of media and a 192 MiB backup file. Restore verifi
 
 ## History and recovery
 
-- **History**　Review pages, changes and download results. Restore filters, open sources, rescan or download. Rescanning may reopen missing tabs. Clearing history resets download deduplication and keeps library records.
+- **History**　Recently viewed shows up to 12 available items from this panel session. Closing the panel or clearing history resets this list. Review pages, changes and download results. Restore filters, open sources, rescan or download. Rescanning may reopen missing tabs. Clearing history resets download deduplication and keeps library records.
 - **Tasks**　Downloads are queued. Submission acknowledges a request. Completion requires Chrome to confirm the save. Pause, resume, cancel or retry failed items. Reopen the panel to review progress. Skip previously saved items applies to confirmed downloads with matching output settings.
-- **Troubleshooting**　Filter by cause. Check permissions and sign-in, then refresh expired sources in preview, on selected assets or in failed tasks. Candidates update only for a unique match. Wait after rate limiting or reconnect before retrying network errors. Redact failed URLs and error reports before sharing.
+- **Troubleshooting**　Open Tasks → Failed to filter by cause, retry failures or export the report. Check permissions and sign-in, then refresh expired sources in preview, on selected assets or in failed tasks. Candidates update only for a unique match. Wait after rate limiting or reconnect before retrying network errors. Redact failed URLs and error reports before sharing.
 - **Cache**　Preview and ZIP reads can cache local copies for fallback. Individual images are capped at 20 MiB and total cache at 120 MiB. Old entries are evicted. Keep separate backups. Retry preview or open the original page. Size and type probes cover up to 1,000 items per page. Missing information is shown as unknown.
 
 ## Site rules and shortcuts
 
 Preview site rules for the current page. Enter one inclusion or exclusion selector per line in settings, for example include `.gallery img` and exclude `.avatar`. Toggle backgrounds, posters and frames. For a pattern such as `*.example.com`, set a selector, extra attributes like `data-original,data-full` and an optional collection for automatic filing. Check matches before saving and relax restrictive filters if needed.
 
-Switch languages in the header. Choose a light, dark or system theme and optional compact mode. Chrome settings sync shares selected rules and preferences only when enabled. Assets and history stay local. See [data handling](../SECURITY.md) (Chinese).
+Switch languages under Settings → Appearance & controls. Choose a light, dark or system theme and optional compact mode. Chrome settings sync shares selected rules and preferences only when enabled. Assets and history stay local. See [data handling](../SECURITY.md) (Chinese).
 
 | Action | Default key |
 | --- | --- |

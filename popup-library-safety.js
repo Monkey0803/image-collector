@@ -71,7 +71,7 @@
     // Keep a large recycle bin usable without constructing thousands of nodes.
     for (const row of rows.slice(0, trashLimit)) {
       const item = document.createElement('div'); item.className = 'history-item';
-      const title = document.createElement('span'); title.className = 'history-item-copy'; title.textContent = row.image.alt || row.image.filename || row.image.url; title.title = row.image.url;
+      const title = document.createElement('span'); title.className = 'history-item-copy'; title.textContent = mediaTitle(row.image) || row.image.filename || row.image.url; title.title = row.image.url;
       const actions = document.createElement('div'); actions.className = 'utility-actions';
       for (const action of ['restore', 'purge']) {
         const button = document.createElement('button'); button.type = 'button'; button.className = action === 'purge' ? 'subtle-button danger' : 'subtle-button'; button.textContent = text(action);

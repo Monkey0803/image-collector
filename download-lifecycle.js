@@ -46,6 +46,7 @@
         const found = await downloads.search({ id });
         const item = found[0] || { id, state: 'interrupted', error: 'DOWNLOAD_MISSING' };
         const patch = { id, state: item.state || 'in_progress', error: item.error || '', paused: Boolean(item.paused), bytesReceived: Number(item.bytesReceived) || 0, totalBytes: Number(item.totalBytes) || 0 };
+        if (patch.state === 'complete' && item.filename) patch.filename = item.filename.split(/[\\/]/).pop();
         // fileSize is the browser's post-save length. Never compare against an estimated source size.
         if (patch.state === 'complete' && expectedBytes > 0 && Number(item.fileSize) >= 0 && item.fileSize != null && Number(item.fileSize) !== expectedBytes) {
           patch.state = 'interrupted';

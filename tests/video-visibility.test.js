@@ -56,7 +56,9 @@ test('a dedicated video format tab exists and is localised in both languages', (
   assert.match(html, /id="formatVideoLabel"/);
   const zh = (popup.match(/formatVideo: '/g) || []).length;
   assert.ok(zh >= 2, 'formatVideo must be defined in both languages');
-  assert.match(popup, /format === 'video' \|\| format === 'm3u8' \|\| format === 'mpd'/);
+  const media = require('../media-core.js');
+  assert.equal(media.formatCategory({ mime: 'video/mp4' }), 'video');
+  assert.equal(media.formatCategory({ videoSniffed: true }), 'video');
 });
 
 test('sniffed videos are merged into the result grid and downloadable', () => {
@@ -64,7 +66,11 @@ test('sniffed videos are merged into the result grid and downloadable', () => {
   assert.match(popup, /mergeSniffedVideosIntoResults\(\);[\s\S]{0,40}const dimensionMatched/);
   assert.match(popup, /videoSniffed: true/);
   // Manifest videos must be routed to the segment-join pipeline, not saved as playlist text.
-  assert.match(popup, /videoSniffed && image\.sniffKind === 'manifest'/);
+  assert.match(popup, /images\.filter\(MediaCore\.isStreamManifest\)/);
+  const { isStreamManifest } = require('../media-core.js');
+  assert.ok(isStreamManifest({ url: 'https://cdn.test/playlist.m3u8?tag=1' }));
+  assert.ok(isStreamManifest({ sniffKind: 'manifest', url: 'https://cdn.test/video' }));
+  assert.equal(isStreamManifest({ url: 'https://cdn.test/clip.mp4' }), false);
   assert.match(popup, /await downloadSniffedVideo\(/);
   assert.match(worker, /video: '\.mp4', m3u8: '\.ts', mpd: '\.mp4'/);
 });
@@ -84,4 +90,24 @@ test('isVideoResult classifies sniffed, MIME and stream records as video', () =>
   assert.equal(isVideoResult({ mime: 'video/quicktime' }), true);
   assert.equal(isVideoResult({ format: 'jpeg' }), false);
   assert.equal(isVideoResult(null), false);
+});
+
+test('media labels, decoder and task types stay independent', () => {
+  const media = require('../media-core');
+  const clip = { format: 'mp4', alt: '动态图' };
+  const animation = { ...clip, animated: true };
+  const photo = { format: 'png' };
+  assert.equal(media.formatCategory(clip), 'video');
+  for (const item of [animation, { url: 'https://video.twimg.com/tweet_video/name.mp4' },
+    { url: 'https://video.weibo.com/media/play?livephoto=a.mov' }]) {
+    assert.equal(media.isVideoRecord(item), true);
+    assert.equal(media.mediaKind(media.downloadDescriptor(item)), 'animated');
+  }
+  assert.equal(media.mediaKind({ format: 'webp', animated: true }), 'animated');
+  assert.equal(media.mediaKind({ format: 'avif', animated: true }), 'animated');
+  assert.equal(media.downloadKind({ kind: 'images', images: [clip] }), 'video');
+  assert.equal(media.downloadKind({ kind: 'images', images: [animation] }), 'animated');
+  assert.equal(media.downloadKind({ kind: 'images', images: [clip, photo] }), 'mixed');
+  assert.equal(media.downloadKind({ kind: 'zip', images: [clip, photo] }), 'zip');
+  assert.equal(media.downloadKind({ urls: ['https://cdn.test/clip.mp4'] }), 'video');
 });

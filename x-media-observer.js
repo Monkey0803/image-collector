@@ -9,6 +9,11 @@
       if (media.length) window.postMessage({ source: 'image-collector-x-media', media, pageUrl }, location.origin);
     } catch { /* An unexpected response must not affect the page. */ }
   };
+  if (typeof document !== 'undefined' && document.readyState !== 'loading') {
+    try { publish(core.renderedTweets(document), location.href); } catch { /* DOM structure varies. */ }
+  }
+  if (globalThis.__imageCollectorXObserver) return;
+  globalThis.__imageCollectorXObserver = true;
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === 'function') {
     window.fetch = function (...args) {

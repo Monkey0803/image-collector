@@ -7,6 +7,33 @@ const { waitForBrowser, zipEntries } = require('./browser-reliability-checks.cjs
 
 async function verifyCollectionWorkflows({ page, context, output, controls, fixtureBase }) {
   const evidence = {};
+  const timeline = await context.newPage();
+  try {
+    const url = 'https://x.com/qa/status/123';
+    await timeline.route('**/*', route => route.request().url() === url
+      ? route.fulfill({ contentType: 'text/html', body: '<article data-testid="tweet"><video></video></article>' })
+      : route.abort());
+    await timeline.goto(url);
+    await timeline.evaluate(() => {
+      document.querySelector('video').__reactFiber$qa = { return: { memoizedProps: { tweet: {
+        id_str: '123', extended_entities: { media: [{ type: 'video', video_info: { variants: [
+          { url: 'https://video.twimg.com/ext_tw_video/123/pu/vid/640x360/full.mp4', bitrate: 1000 },
+          { url: 'https://video.twimg.com/ext_tw_video/123/pu/vid/320x180/low.mp4', bitrate: 500 }
+        ] } }] }
+      } } } };
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      const items = await page.evaluate(async url => {
+        const [tab] = await chrome.tabs.query({ url });
+        return (await scanOneTab(tab, state.scanId, true, 0)).images;
+      }, url);
+      assert.equal(items.length, 1);
+      assert.equal(items[0].sniffKind, 'direct');
+      assert.match(items[0].url, /full\.mp4$/);
+      assert.equal(items[0].candidateUrls.length, 2);
+    }
+    console.log('PASS: repeated X scan recovered mounted video and alternate MP4 without API replay');
+  } finally { await timeline.close(); }
   const png = await page.evaluate(async () => {
     const canvas = new OffscreenCanvas(800, 400); const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ea492d'; ctx.fillRect(0, 0, 800, 400);
     const blob = await canvas.convertToBlob({ type: 'image/png' });
@@ -24,6 +51,24 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
     const filename = await page.evaluate(async (id) => (await chrome.downloads.search({ id }))[0]?.filename, record.browserDownloads[0].id);
     return fs.readFileSync(filename);
   };
+  // Playwright's allowAndName substitutes GUIDs, hiding Chrome's filename handling.
+  const session = await context.newCDPSession(page);
+  const downloadPath = path.join(output, 'downloads');
+  await session.send('Browser.setDownloadBehavior', { behavior: 'default', downloadPath, eventsEnabled: true });
+  const sample = { ...image, name: '下载.png', pageUrl: 'https://x.com/home', alt: '旅行随拍' };
+  async function checkName(item, settings, pattern, id) {
+    const [preview] = await page.evaluate(({ item, settings }) => chrome.runtime.sendMessage({
+      type: 'previewOutputPaths', images: [item], settings
+    }), { item, settings });
+    assert.match(preview, pattern);
+    const record = await submit(id, [item], settings);
+    await bytesFor(record);
+    const actual = await page.evaluate(async id => (await chrome.downloads.search({ id }))[0].filename, record.browserDownloads[0].id);
+    console.log('Filename check', preview, path.basename(actual));
+    assert.equal(path.basename(actual), preview);
+    assert.equal(record.browserDownloads[0].filename, preview);
+  }
+  await checkName(sample, { imageFormat: 'webp', imageMaxEdge: 320 }, /^X_旅行随拍_320x160_[a-f0-9]{4}\.webp$/, 'smart-webp');
   const initial = await submit('p2-original', [image]); const original = await bytesFor(initial);
   assert.deepEqual(original, controls.staticPng);
   const skipped = await submit('p2-skip', [image], { skipDownloaded: true });
@@ -38,6 +83,8 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   const zipped = await submit('p2-converted-zip', [image], { imageFormat: 'jpeg', imageMaxEdge: 640, filenameTemplate: '{filename}', zipLayout: 'format' }, 'downloadZip');
   const zip = zipEntries(await bytesFor(zipped)); assert.equal(zip.length, 1); assert.match(zip[0].name, /^jpeg\/.*\.jpg$/);
   assert.equal(zip[0].bytes.readUInt16BE(0), 0xffd8);
+  const smartZip = await submit('smart-zip', [sample], { imageFormat: 'jpeg', imageMaxEdge: 640, zipLayout: 'format' }, 'downloadZip');
+  assert.match(zipEntries(await bytesFor(smartZip))[0].name, /^jpeg\/X_旅行随拍_640x320_[a-f0-9]{4}\.jpg$/);
   const cachedOriginal = await page.evaluate(async (url) => [...new Uint8Array(await (await ImageCollectorDB.getCachedImage(url)).blob.arrayBuffer())], image.url);
   assert.deepEqual(Buffer.from(cachedOriginal), original);
   evidence.conversion = { webp: dimensions, jpegZip: zip[0].name, originalCachePreserved: true };
@@ -104,6 +151,7 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
     await ImageCollectorDB.saveDownload({ id: 'p2-refresh-source-task', kind: 'images', status: 'failed', urls: [image.url], images: [image], count: 1, options: { filenameTemplate: 'refreshed_{name}', language: 'zh' }, failedItems: [{ url: image.url, image, code: 'NETWORK', error: 'Injected source failure', stage: 'download' }] });
     state.taskFilter = 'all'; state.taskPageCursor = null; state.taskPageHistory = []; switchView('tasks'); await loadTasks();
   }, fixtureBase);
+  await page.locator('[data-task-filter="failed"]').click();
   await page.locator('#taskReason').selectOption('network');
   await page.waitForFunction(() => state.taskReason === 'network' && state.taskRecords.every((row) => row.failedItems.some((item) => MediaCore.failureReason(item.code) === 'network')));
   const failedTask = page.locator('[data-task-id="p2-refresh-source-task"]');
@@ -131,6 +179,8 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
       const task = await waitForBrowser(page, async (id) => { const task = await ImageCollectorDB.getDownload(id); return task?.submissionComplete && ['completed', 'failed'].includes(task.status) ? task : null; }, id);
       const bytes = await bytesFor(task);
       assert.equal(task.images[0].sniffKind, 'manifest');
+      assert.match(task.browserDownloads[0].filename, /\.mp4$/);
+      assert.doesNotMatch(task.browserDownloads[0].filename, /^(?:download|master|manifest)\./i);
       const file = path.join(output, `p2-pasted-${extension}.mp4`); fs.writeFileSync(file, bytes);
       const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', file], { encoding: 'utf8' });
       if (probe.error) throw probe.error;
@@ -141,11 +191,29 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
       assert.equal(decode.status, 0, decode.stderr); assert.equal(decode.stderr, '');
       streamEvidence.push({ type: extension, bytes: bytes.length, audioVideoDecoded: true });
     }
+    await checkName({ ...sample, name: '下载.mp4', url: mediaServer.base + '/source.mp4', mime: 'video/mp4',
+      format: 'mp4', videoMedia: true, width: 160, height: 90 }, {}, /^X_旅行随拍_160x90_[a-f0-9]{4}\.mp4$/, 'smart-mp4');
+    await session.send('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath, eventsEnabled: true });
+    await session.detach();
+    const openDirect = () => page.evaluate(url => openPreview({ url, format: 'mp4', videoMedia: true }), mediaServer.base + '/source.mp4');
+    await openDirect();
+    await page.waitForFunction(() => /160 × 90.*H\.264.*AAC.*KB/.test(document.querySelector('#availableVideoQuality').textContent));
+    assert.equal(await page.locator('#previewCandidateChoice').isVisible(), false);
+    assert.doesNotMatch(await page.locator('#availableVideoQuality').innerText(), /未知|unknown/i);
+    await page.keyboard.press('Escape');
+    await openDirect();
+    assert.match(await page.locator('#availableVideoQuality').innerText(), /160 × 90.*H\.264.*AAC/);
+    await page.keyboard.press('Escape');
+    console.log('PASS: automatic MP4 track details, size, and repeated preview');
+    await page.evaluate(url => openPreview({ url, format: 'mpd', videoMedia: true }), mediaServer.base + '/dash/manifest.mpd');
+    await page.waitForFunction(() => els.previewVideo.videoWidth > 0 && els.previewVideo.currentSrc.startsWith('blob:'));
+    await page.keyboard.press('Escape');
     const stream = { url: mediaServer.base + '/hls/master.m3u8', videoMedia: true, videoSniffed: true, sniffKind: 'manifest', format: 'm3u8' };
     await page.evaluate((image) => openPreview(image), stream);
-    await page.locator('#inspectVideoQualities').click();
+    await page.waitForFunction(() => els.previewVideo.videoWidth > 0 && els.previewVideo.currentSrc.startsWith('blob:'));
+    assert.equal(await page.locator('#inspectVideoQualities').count(), 0);
     await page.waitForFunction(() => !document.querySelector('#availableVideoQuality').hidden);
-    assert.match(await page.locator('#availableVideoQuality').innerText(), /90p.*avc1.*mp4a.*(独立音轨|Separate audio)/);
+    assert.match(await page.locator('#availableVideoQuality').innerText(), /160 × 90.*H\.264.*AAC.*(独立音轨|Separate audio)/);
     await page.locator('#availableVideoQuality').selectOption('0');
     assert.equal(await page.evaluate(() => state.preview.requestedVideoHeight), 90);
     await page.keyboard.press('Escape');
@@ -157,9 +225,20 @@ async function verifyCollectionWorkflows({ page, context, output, controls, fixt
   } finally { mediaServer.server.closeAllConnections(); await new Promise((resolve) => mediaServer.server.close(resolve)); }
 
   // UI preferences must reach actual submitted task descriptors.
+  await page.locator('[aria-controls="downloadSettingsPanel"]').click();
   await page.evaluate(() => {
     for (let node = document.querySelector('#imageOutputFormat'); node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
   });
+  await page.evaluate(() => {
+    for (let node = document.querySelector('#namingMode'); node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true;
+  });
+  assert.equal(await page.locator('#namingMode').inputValue(), 'smart');
+  await page.locator('#namingMode').selectOption('custom');
+  await page.locator('#filenameTemplate').waitFor();
+  assert.match(await page.locator('#filenameTemplateHint').innerText(), /\{resolution\}/);
+  await page.locator('#namingMode').selectOption('original');
+  assert.equal(await page.locator('#filenameTemplate').isVisible(), false);
+  await page.locator('#namingMode').selectOption('smart');
   await page.locator('#imageOutputFormat').selectOption('png'); await page.locator('#imageMaxEdge').selectOption('640'); await page.locator('#skipDownloaded').check();
   assert.equal(await page.evaluate(() => state.outputPreferences.imageFormat), 'png');
   await page.evaluate((image) => downloadImages([image], false), image);
@@ -291,7 +370,7 @@ async function verifyPublicSamples({ page, context, output }) {
       }, url));
       if (alternate && row.sample) {
         await page.evaluate(() => { document.querySelector('#previewDetails').closest('details').open = true; });
-        await page.locator('#previewCandidateChoice').selectOption({ index: 1 });
+        await page.locator(row.sample === 'photo' ? '#previewCandidateChoice' : '#availableVideoQuality').selectOption({ index: 1 });
         row.alternate = true;
       }
       if (row.youtube || row.sample) {

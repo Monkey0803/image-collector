@@ -96,6 +96,7 @@ test('shortcut modifier follows platform and toast durations follow outcome', ()
 function configurationImportFixture() {
   const f = configurationFixture();
   Object.assign(f, {
+    MediaCore: require('../media-core'), syncNamingControls() {},
     SMART_COLLECTION_LIMIT: 30,
     normalizeScanRules: (value) => value || {}, normalizeSiteAdapters: (value) => value || [],
     normalizeSmartCollections: (value) => value || [], smartCollectionsConfigSupported: () => true,

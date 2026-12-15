@@ -23,7 +23,7 @@
   "content_scripts": [
     {
       "matches": ["https://x.com/*", "https://*.x.com/*", "https://twitter.com/*", "https://*.twitter.com/*"],
-      "js": ["x-media-bridge.js"],
+      "js": ["x-media-core.js", "x-media-bridge.js"],
       "run_at": "document_start",
       "world": "ISOLATED"
     },

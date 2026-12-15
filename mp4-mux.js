@@ -1,24 +1,89 @@
 /* Lossless fMP4 track muxing: preserve sample bytes and fragment-relative offsets. */
 (function (root) {
   'use strict';
+  function boxHeader(bytes, offset, available) {
+    if (offset + 8 > bytes.length) throw new Error('Truncated MP4 box');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let size = view.getUint32(offset);
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    const header = size === 1 ? 16 : 8;
+    if (size === 1) size = Number(view.getBigUint64(offset + 8));
+    else if (!size) size = available;
+    if (!Number.isSafeInteger(size) || size < header || size > available) throw new Error('Invalid MP4 box size');
+    return { type, start: offset, end: offset + size, data: offset + header };
+  }
+
   function boxes(bytes, start = 0, end = bytes.length) {
     const result = [];
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (let offset = start; offset < end;) {
-      if (offset + 8 > end) throw new Error('Truncated MP4 box');
-      let size = view.getUint32(offset);
-      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
-      let header = 8;
-      if (size === 1) {
-        if (offset + 16 > end) throw new Error('Truncated MP4 extended size');
-        size = Number(view.getBigUint64(offset + 8)); header = 16;
-      } else if (!size) size = end - offset;
-      if (!Number.isSafeInteger(size) || size < header || offset + size > end) throw new Error('Invalid MP4 box size');
-      result.push({ type, start: offset, end: offset + size, data: offset + header });
-      offset += size;
+      const box = boxHeader(bytes, offset, end - offset);
+      result.push(box);
+      offset = box.end;
     }
     return result;
   }
+
+  // A partial response may stop inside mdat. Skip its payload by absolute offset.
+  function locateMovie(bytes, offset, total) {
+    for (let at = 0; at + 8 <= bytes.length;) {
+      const box = boxHeader(bytes, at, total - offset - at);
+      if (box.type === 'moov') return { offset: offset + at, length: box.end - at };
+      at = box.end;
+      if (at + 8 > bytes.length) return { offset: offset + at };
+    }
+    return null;
+  }
+
+  function movieMetadata(bytes) {
+    const movie = boxes(bytes).find(box => box.type === 'moov');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const children = box => boxes(bytes, box.data, box.end);
+    const child = (box, type) => children(box).find(part => part.type === type);
+    const tracks = children(movie).filter(box => box.type === 'trak');
+    const result = {};
+    const codecs = new Set();
+    let audio = false;
+    for (const track of tracks) {
+      const mdia = child(track, 'mdia');
+      const handler = child(mdia, 'hdlr');
+      if (!handler || handler.data + 12 > handler.end) throw new Error('Missing track handler');
+      const type = String.fromCharCode(...bytes.subarray(handler.data + 8, handler.data + 12));
+      if (type !== 'vide' && type !== 'soun') continue;
+      audio ||= type === 'soun';
+      const table = child(child(mdia, 'minf'), 'stbl');
+      const stsd = child(table, 'stsd');
+      const [entry] = boxes(bytes, stsd.data + 8, stsd.end);
+      if (!entry) continue;
+      if (type === 'vide' && entry.data + 28 <= entry.end) {
+        result.width = view.getUint16(entry.data + 24);
+        result.height = view.getUint16(entry.data + 26);
+      }
+      if (entry.type === 'mp4a') {
+        // mp4a alone is not proof of AAC. Read the ES decoder configuration.
+        const start = entry.data + 28;
+        if (start >= entry.end || view.getUint16(entry.data + 8)) continue;
+        const es = boxes(bytes, start, entry.end).find(box => box.type === 'esds');
+        if (!es) continue;
+        let pos = es.data + 4;
+        const descriptor = tag => {
+          if (bytes[pos++] !== tag) return false;
+          for (let i = 0; i < 4 && pos < es.end; i++) if (!(bytes[pos++] & 128)) return true;
+          return false;
+        };
+        if (!descriptor(3)) continue;
+        pos += 2;
+        const flags = bytes[pos++];
+        if (flags & 128) pos += 2;
+        if (flags & 64) pos += 1 + bytes[pos];
+        if (flags & 32) pos += 2;
+        if (descriptor(4) && pos < es.end && [0x40, 0x66, 0x67, 0x68].includes(bytes[pos])) codecs.add('AAC');
+      } else codecs.add(entry.type);
+    }
+    if (result.width && result.height) result.audioMode = audio ? 'muxed' : 'none';
+    result.codecs = [...codecs].join(',');
+    return result;
+  }
+
   function join(chunks) {
     const size = chunks.reduce((sum, bytes) => sum + bytes.length, 0);
     const out = new Uint8Array(size);
@@ -203,7 +268,7 @@
     if (moov.end > top[first].start) throw new Error('Invalid MP4 initialization order');
     return {init:bytes.slice(0,moov.end),segments:[bytes.slice(moov.end)]};
   }
-  const api = { mergeTracks, assertCompleteFile, repairFacebookAac, splitFile };
+  const api = { locateMovie, movieMetadata, mergeTracks, assertCompleteFile, repairFacebookAac, splitFile };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.Mp4Mux = api;
 })(globalThis);

@@ -129,7 +129,7 @@
         }
       }
       const video = candidates.filter((item) => item.kind === 'video');
-      const chosen = options.maxHeight ? mediaCore.chooseVideoVariant(video, options.maxHeight) : video.sort((a, b) => b.bandwidth - a.bandwidth)[0];
+      const chosen = mediaCore.chooseVideoVariant(video, options.maxHeight);
       if (video.length && !chosen) throw new Error('Requested video quality is unavailable');
       const audio = candidates.filter((item) => item.kind === 'audio').sort((a, b) => b.bandwidth - a.bandwidth)[0];
       const selected = [chosen, audio].filter(Boolean);
@@ -137,7 +137,7 @@
       if (!tracks.length) throw new Error('DASH representations missing');
       return { type: 'mpd', variants: video.map(({ id, width, height, bandwidth, codecs }) => ({
         id, width, height, bandwidth, codecs: [codecs, audio?.codecs].filter(Boolean).join(', '),
-        audioMode: audio ? 'separate' : 'none',
+        audioMode: audio ? 'separate' : 'unknown',
         size: duration > 0 && bandwidth && (!audio || audio.bandwidth) ? Math.ceil(duration * (bandwidth + (audio?.bandwidth || 0)) / 8) : 0, estimated: true
       })), tracks, segments: tracks[0].segments, map: tracks[0].map, encryption: 'none', duration, complete: true };
     } catch (error) { return { type: 'mpd', segments: [], encryption: 'none', error: error.message }; }

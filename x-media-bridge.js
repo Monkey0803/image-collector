@@ -1,6 +1,8 @@
 /* Only validated CDN media descriptors cross into the extension world. */
 (() => {
   'use strict';
+  if (globalThis.__imageCollectorXMedia) return;
+  const core = globalThis.XMediaCore;
   const cache = new Map();
   let cacheRoute = '';
   globalThis.__imageCollectorXMedia = [];
@@ -13,17 +15,19 @@
     const fresh = [];
     for (const item of event.data.media.slice(0, 1000)) {
       if (!item || !['photo', 'video'].includes(item.type)) continue;
-      let url;
-      try {
-        const parsed = new URL(item.url);
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) continue;
-        if (item.type === 'photo') {
-          if (!/^pbs\.twimg\.(com|cn)$/.test(parsed.hostname) || !parsed.pathname.startsWith('/media/') || parsed.searchParams.get('name') !== 'orig') continue;
-        } else if (!/^video\.twimg\.(com|cn)$/.test(parsed.hostname) || !/\.(mp4|m3u8)$/i.test(parsed.pathname)) continue;
-        url = parsed.href;
-      } catch { continue; }
+      const url = core.mediaUrl(item.url, item.type);
+      if (!url || (item.type === 'photo' && url !== item.url)) continue;
       const media = { url, pageUrl: location.href, type: item.type, kind: /\.m3u8(?:\?|$)/i.test(url) ? 'manifest' : 'direct',
         width: Math.max(0, Math.min(100000, Number(item.width) || 0)), height: Math.max(0, Math.min(100000, Number(item.height) || 0)) };
+      if (typeof item.title === 'string') media.title = Array.from(item.title.slice(0, 64)).slice(0, 32).join('');
+      if (item.type === 'video') {
+        media.animated = item.animated === true;
+        media.posterUrl = core.mediaUrl(item.posterUrl, 'poster');
+        if (media.kind === 'direct' && Array.isArray(item.candidateUrls)) {
+          media.candidateUrls = [url, ...item.candidateUrls.slice(0, 11).map(raw => core.mediaUrl(raw, 'video'))
+            .filter(candidate => candidate !== url && /\.mp4(?:\?|$)/i.test(candidate))];
+        }
+      }
       const status = /\/status\/(\d+)/.exec(route)?.[1];
       if (status && item.statusId === status) media.statusId = status;
       const previous = cache.get(url);

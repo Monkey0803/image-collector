@@ -171,6 +171,8 @@
       source: image.source || '',
       frameUrl: image.frameUrl || '',
       alt: image.alt || '',
+      name: String(image.name || '').slice(0, 256),
+      title: String(image.title || '').slice(0, 256),
       pageUrl: pageUrls[0] || '',
       pageTitle: pageTitles[0] || '',
       tabId: tabIds[0] || 0,
@@ -189,7 +191,7 @@
       iframe: Boolean(image.iframe),
       cacheState: ['cached', 'uncached', 'unknown'].includes(image.cacheState) ? image.cacheState : 'unknown',
       contentHash: String(image.contentHash || '').trim().slice(0, 128),
-      ...Object.fromEntries(['youtubeId', 'youtubeItag', 'requestedVideoHeight', 'offlineRestored', 'videoMedia', 'videoSniffed', 'sniffKind', 'sniffPlatform', 'kind', 'platform', 'contentType'].filter((key) => ['string', 'number', 'boolean'].includes(typeof image[key])).map((key) => [key, image[key]])),
+      ...Object.fromEntries(['animated', 'youtubeId', 'youtubeItag', 'requestedVideoHeight', 'offlineRestored', 'videoMedia', 'videoSniffed', 'sniffKind', 'sniffPlatform', 'kind', 'platform', 'contentType'].filter((key) => ['string', 'number', 'boolean'].includes(typeof image[key])).map((key) => [key, image[key]])),
       perceptualHash: String(image.perceptualHash || '').trim().slice(0, 64),
       valid: image.valid !== false,
       invalidReason: String(image.invalidReason || '').slice(0, 240),
@@ -200,6 +202,7 @@
   function mergeImageRecord(image, previous) {
     return {
       ...image,
+      animated: image.animated ?? previous?.animated,
       width: image.width || previous?.width || 0,
       height: image.height || previous?.height || 0,
       mime: image.mime || previous?.mime || '',
@@ -208,6 +211,8 @@
       source: image.source || previous?.source || '',
       frameUrl: image.frameUrl || previous?.frameUrl || '',
       alt: image.alt || previous?.alt || '',
+      name: image.name || previous?.name || '',
+      title: image.title || previous?.title || '',
       pageUrl: image.pageUrl || previous?.pageUrl || '',
       pageTitle: image.pageTitle || previous?.pageTitle || '',
       tabId: image.tabId || previous?.tabId || 0,
@@ -634,6 +639,7 @@
       if (!snapshot) return current;
       return {
         ...snapshot,
+        animated: snapshot.animated ?? current?.animated,
         favorite: Boolean(current?.favorite),
         tags: cleanTags(current?.tags),
         collectionIds: cleanCollectionIds(current?.collectionIds),
@@ -660,7 +666,11 @@
 
   async function hashBlob(blob) {
     if (!blob || typeof blob.arrayBuffer !== 'function' || !global.crypto?.subtle) return '';
-    const digest = await global.crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    return hashBytes(await blob.arrayBuffer());
+  }
+
+  async function hashBytes(bytes) {
+    const digest = await global.crypto.subtle.digest('SHA-256', bytes);
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
   }
 
@@ -686,8 +696,16 @@
   async function analyzeImageBlob(url, blob, metadata = {}) {
     const id = imageId(url);
     if (!id || !blob) return null;
-    const [contentHash, perceptual] = await Promise.all([hashBlob(blob).catch(() => ''), perceptualHash(blob).catch(() => '')]);
+    const mime = metadata.mime || blob.type || '';
+    const bytes = await blob.arrayBuffer().catch(() => null);
+    const [contentHash, perceptual] = await Promise.all([bytes ? hashBytes(bytes).catch(() => '') : '', perceptualHash(blob).catch(() => '')]);
+    const animation = {};
+    if (bytes && global.ImageTransform && /^image\/(?:webp|png|avif|gif|apng)$/i.test(mime)) {
+      try { animation.animated = global.ImageTransform.animated(new Uint8Array(bytes), mime.toLowerCase()); }
+      catch { /* An invalid header cannot establish the animation type. */ }
+    }
     return updateImage(id, {
+      ...animation,
       contentHash,
       perceptualHash: perceptual,
       size: Number(blob.size) || 0,

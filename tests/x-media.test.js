@@ -86,7 +86,7 @@ test('fetch and XHR responses reach the isolated scan cache without consuming th
 
 test('the isolated bridge rejects old-route responses after X SPA navigation', () => {
   let receive;
-  const context = { URL, Map, location: { href: 'https://x.com/a/status/1', origin: 'https://x.com' },
+  const context = { XMediaCore: core(), URL, Map, location: { href: 'https://x.com/a/status/1', origin: 'https://x.com' },
     chrome: { runtime: { sendMessage: async () => {} } },
     addEventListener: (_, fn) => { receive = fn; } };
   vm.createContext(context);
@@ -112,4 +112,24 @@ test('a missing MAIN parser leaves page networking functional', async () => {
   vm.runInContext('window = globalThis;', context);
   vm.runInContext(fs.readFileSync(path.join(root, 'x-media-observer.js'), 'utf8'), context);
   assert.equal(await context.fetch(), 'unchanged');
+});
+
+test('X animated_gif stays animated when delivered as an MP4', () => {
+  const [item] = core().extractMedia({ type: 'animated_gif', video_info: { variants: [
+    { url: 'https://video.twimg.com/ext_tw_video/456/pu/vid/320x180/clip.mp4' }
+  ] } });
+  const media = require('../media-core');
+  assert.equal(media.mediaKind(item), 'animated');
+  assert.equal(media.isVideoRecord(item), true);
+});
+
+test('X naming uses the owning post only, with media descriptions first and no links', () => {
+  const tweet = structuredClone(payload.data.tweetResult.result);
+  tweet.legacy.id_str = '123';
+  tweet.legacy.full_text = '旅行随拍 https://t.co/xyz';
+  tweet.legacy.extended_entities.media[0].ext_alt_text = '海边日落';
+  for (const url of ['https://x.com/home', 'https://x.com/a/status/123']) {
+    const items = core().extractMedia([tweet], url);
+    assert.deepEqual(items.map(item => item.title), ['海边日落', '旅行随拍']);
+  }
 });

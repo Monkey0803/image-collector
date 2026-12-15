@@ -79,6 +79,10 @@ test('tab scanning loads the shared rules in each frame before running the seria
   const panel = { YouTubeCore: require('../youtube-core.js'), state: { scanLimit: 500, autoScroll: false, language: 'en', scanRules: {}, siteAdapters: [] },
     t: (key) => key, withTimeout: (work) => work(),
     chrome: { scripting: { async executeScript({ target, files, func, args }) {
+      if (files?.includes('x-media-core.js')) {
+        assert.deepEqual({ ...target }, { tabId: 42 });
+        return [];
+      }
       targets.push(target);
       if (files) {
         for (const frame of frames) {
@@ -101,6 +105,7 @@ test('tab scanning loads the shared rules in each frame before running the seria
   assert.ok(result.images.every((image) => image.videoMedia && image.tabId === 42));
   assert.equal(result.images[0].format, 'mp4');
   assert.equal(result.images[1].format, 'webm');
+  assert.equal(targets.length, 2);
   assert.ok(targets.every((target) => target.tabId === 42 && target.allFrames === true));
 });
 
@@ -123,6 +128,13 @@ test('X API media survives a delayed DOM and supplies full video variants', asyn
   assert.equal(result.images[0].width, 2160);
   assert.equal(result.images[1].videoSniffed, true);
   assert.equal(result.images[1].sniffKind, 'direct');
+});
+
+test('X keeps one playable file when the API and player report different URLs for one clip', async () => {
+  const root = 'https://video.twimg.com/ext_tw_video/123/pu/';
+  const result = await runCollector([root + 'pl/master.m3u8', root + 'pl/avc1/low.m3u8', root + 'vid/320x180/low.mp4'],
+    { hostname: 'x.com', media: [{ type: 'video', kind: 'direct', url: root + 'vid/1280x720/full.mp4' }] });
+  assert.deepEqual(Array.from(result.images, image => image.url), [root + 'vid/1280x720/full.mp4']);
 });
 
 test('X playback chunks are not offered as complete video files', async () => {
@@ -340,4 +352,19 @@ test('confirmed X post drops recommendations, timing hits and icons, retaining q
   const result = await runCollector(['https://video.twimg.com/recommendation.mp4'], { hostname: 'x.com', pageUrl, media,
     images: [{ src, currentSrc: src, getAttribute: () => null, closest: () => null }] });
   assert.deepEqual(Array.from(result.images, image => image.url), ['https://pbs.twimg.com/media/primary?format=jpg&name=orig', video.video_info.variants[0].url]);
+});
+
+test('a video poster remains a picture while the clip is a video and a Live Photo uses animation labels', async () => {
+  const context = collectorContext([]);
+  const video = {
+    currentSrc: 'https://cdn.test/clip.mp4',
+    getAttribute: name => name === 'poster' ? 'https://cdn.test/poster.jpg' : null,
+    querySelectorAll: () => [], getBoundingClientRect: () => ({ width: 360, height: 640 })
+  };
+  const live = { getAttribute: name => name === 'data-livephoto' ? 'https://cdn.test/live.mov' : null };
+  context.document.querySelectorAll = selector => selector === 'video' || selector === 'video[poster]' ? [video]
+    : selector.startsWith('[videoSrc]') ? [live] : [];
+  vm.runInContext(collectSource() + '\nthis.run = collectPageImages;', context);
+  const result = await context.run({ fast: true, scanRules: { scanVideoPosters: true } });
+  assert.deepEqual(Array.from(result.images, context.MediaCore.mediaKind), ['image', 'video', 'animated']);
 });

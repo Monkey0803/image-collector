@@ -27,9 +27,10 @@ const state = {
   aspectRatio: 'all',
   zipLayout: 'flat',
   conflictAction: 'uniquify',
-  filenameTemplate: '{name}',
+  namingMode: 'smart', filenameTemplate: '{name}',
   dateFolder: false,
   view: 'page',
+  galleryLayout: 'flow', galleryInfo: false,
   gridSize: 'standard',
   downloadFormat: 'files',
   downloadSubmitting: 0,
@@ -103,9 +104,9 @@ const state = {
 const SMART_COLLECTIONS_VERSION = 1;
 const SMART_RANGE_FIELDS = ['width', 'height', 'size', 'aspect'];
 const SMART_CONDITION_FIELDS = ['width', 'height', 'size', 'aspect', 'format', 'domain', 'source', 'date'];
-const SMART_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'animated', 'other'];
+const SMART_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'animated', 'video', 'other'];
 const SMART_DATE_PRESETS = ['today', 'week', 'month', 'older'];
-const SYNC_SETTING_KEYS = ['scanRules', 'siteAdapters', 'smartCollectionsVersion', 'smartCollections', 'scanLimit', 'autoScroll', 'zipLayout', 'conflictAction', 'filenameTemplate', 'dateFolder', 'tabScope', 'themeMode', 'compactMode'];
+const SYNC_SETTING_KEYS = ['scanRules', 'siteAdapters', 'smartCollectionsVersion', 'smartCollections', 'scanLimit', 'autoScroll', 'zipLayout', 'conflictAction', 'namingMode', 'filenameTemplate', 'dateFolder', 'tabScope', 'themeMode', 'compactMode'];
 
 function normalizeTextList(value) {
   return [...new Set(String(value || '').split(/[\n,]/).map((item) => item.trim()).filter(Boolean))].slice(0, 40);
@@ -195,6 +196,13 @@ function normalizeSmartCollections(value, options = {}) {
   }).filter((item) => item.name && item.conditions.length).slice(0, limit);
 }
 
+function syncNamingControls() {
+  els.namingMode.value = state.namingMode;
+  els.filenameTemplate.value = state.filenameTemplate;
+  els.filenameTemplate.closest('label').hidden = state.namingMode !== 'custom';
+  document.querySelector('#filenameTemplateHint').hidden = state.namingMode !== 'custom';
+}
+
 function syncConfigurationPayload() {
   return {
     scanRules: state.scanRules,
@@ -203,7 +211,7 @@ function syncConfigurationPayload() {
     autoScroll: state.autoScroll,
     zipLayout: state.zipLayout,
     conflictAction: state.conflictAction,
-    filenameTemplate: state.filenameTemplate,
+    namingMode: state.namingMode, filenameTemplate: state.filenameTemplate,
     dateFolder: state.dateFolder,
     tabScope: state.tabScope,
     themeMode: state.themeMode,
@@ -364,6 +372,7 @@ function applyBrowserTextScale(zoomFactor = 1) {
   const defaultScale = Number.isFinite(browserDefaultTextScale) && browserDefaultTextScale > 0 ? browserDefaultTextScale : 1;
   const scale = Math.max(0.5, Math.min(3, defaultScale * zoomScale));
   document.documentElement.style.setProperty('--browser-text-scale', scale.toFixed(3));
+  document.documentElement.toggleAttribute('data-large-type', scale > 1.25);
 }
 
 async function syncBrowserTextScale(tabId = null) {
@@ -553,7 +562,7 @@ const els = {
   aspectVisualTabs: [...document.querySelectorAll('.aspect-visual-tab')], minAspect: $('#minAspect'), maxAspect: $('#maxAspect'), aspectTrack: $('#aspectTrack'), aspectRangeValue: $('#aspectRangeValue'),
   filterPanel: $('#filterPanel'), filterActiveCount: $('#filterActiveCount'), filterEyebrow: $('#filterEyebrow'), filterTitle: $('#filterTitle'), clearFilters: $('#clearFilters'), selectAll: $('#selectAll'), resultCount: $('#resultCount'), resultsTitle: $('#resultsTitle'), resultsEyebrow: $('#resultsEyebrow'), selectionToolsLabel: $('#selectionToolsLabel'), downloadOptionsLabel: $('#downloadOptionsLabel'), downloadEyebrow: $('#downloadEyebrow'), scanActionLabel: document.querySelector('.scan-action-label'),
   selectedSummary: $('#selectedSummary'), searchInput: $('#searchInput'), sortSelect: $('#sortSelect'), shortcutHint: $('#shortcutHint'),
-  originalOnly: $('#originalOnly'), aspectRatio: $('#aspectRatio'), scanLimit: $('#scanLimit'), zipLayout: $('#zipLayout'), conflictAction: $('#conflictAction'), filenameTemplate: $('#filenameTemplate'), dateFolder: $('#dateFolder'), sourceTabs: [...document.querySelectorAll('[data-source]')], exportMarkdown: $('#exportMarkdown'), exportHtml: $('#exportHtml'), exportContactSheet: $('#exportContactSheet'),
+  originalOnly: $('#originalOnly'), aspectRatio: $('#aspectRatio'), scanLimit: $('#scanLimit'), zipLayout: $('#zipLayout'), conflictAction: $('#conflictAction'), namingMode: $('#namingMode'), filenameTemplate: $('#filenameTemplate'), dateFolder: $('#dateFolder'), sourceTabs: [...document.querySelectorAll('[data-source]')], exportMarkdown: $('#exportMarkdown'), exportHtml: $('#exportHtml'), exportContactSheet: $('#exportContactSheet'),
   pageView: $('#pageView'), pageViewButton: $('#pageViewButton'), libraryViewButton: $('#libraryViewButton'), historyViewButton: $('#historyViewButton'), taskViewButton: $('#taskViewButton'), settingsViewButton: $('#settingsViewButton'),
   libraryView: $('#libraryView'), favoriteCount: $('#favoriteCount'), refreshLibrary: $('#refreshLibrary'), libraryExactLabel: $('#libraryExactLabel'), libraryExportLabel: $('#libraryExportLabel'), libraryCleanupLabel: $('#libraryCleanupLabel'), libraryScope: $('#libraryScope'), libraryDuplicateScope: $('#libraryDuplicateScope'), duplicateStrategy: $('#duplicateStrategy'), similarThreshold: $('#similarThreshold'), duplicateGroupList: $('#duplicateGroupList'), cleanupInvalid: $('#cleanupInvalid'), cleanupUnfavorited: $('#cleanupUnfavorited'), cleanupDuplicates: $('#cleanupDuplicates'), librarySmartCollection: $('#librarySmartCollection'), syncPageFilters: $('#syncPageFilters'), reapplySmartCollections: $('#reapplySmartCollections'), newSmartCollection: $('#newSmartCollection'), smartCollectionTitle: $('#smartCollectionTitle'), smartCollectionHint: $('#smartCollectionHint'), smartCollectionEditor: $('#smartCollectionEditor'), smartCollectionName: $('#smartCollectionName'), smartCollectionLogic: $('#smartCollectionLogic'), smartRuleNameLabel: $('#smartRuleNameLabel'), smartRuleLogicLabel: $('#smartRuleLogicLabel'), smartConditionsLabel: $('#smartConditionsLabel'), addSmartCondition: $('#addSmartCondition'), smartConditionList: $('#smartConditionList'), smartRulePreview: $('#smartRulePreview'), cancelSmartCollection: $('#cancelSmartCollection'), saveSmartCollection: $('#saveSmartCollection'), smartCollectionList: $('#smartCollectionList'), smartCollectionEmpty: $('#smartCollectionEmpty'),
   librarySearch: $('#librarySearch'), libraryCollection: $('#libraryCollection'), librarySummary: $('#librarySummary'), libraryGrid: $('#libraryGrid'), libraryEmpty: $('#libraryEmpty'), newCollection: $('#newCollection'), exportLibrary: $('#exportLibrary'), exportLibraryResultsJson: $('#exportLibraryResultsJson'), exportLibraryResultsCsv: $('#exportLibraryResultsCsv'), exportLibraryMarkdown: $('#exportLibraryMarkdown'), exportLibraryHtml: $('#exportLibraryHtml'), exportLibraryContactSheet: $('#exportLibraryContactSheet'), importLibrary: $('#importLibrary'), importLibraryFile: $('#importLibraryFile'), libraryBatchToolbar: $('#libraryBatchToolbar'), selectAllLibrary: $('#selectAllLibrary'), selectLoadedLibrary: $('#selectLoadedLibrary'), librarySelectedSummary: $('#librarySelectedSummary'), invertLibrarySelection: $('#invertLibrarySelection'), clearLibrarySelection: $('#clearLibrarySelection'), bulkFavorite: $('#bulkFavorite'), bulkTag: $('#bulkTag'), bulkRemoveTag: $('#bulkRemoveTag'), bulkCollection: $('#bulkCollection'), bulkDelete: $('#bulkDelete'), libraryFormat: $('#libraryFormat'), libraryMinWidth: $('#libraryMinWidth'), libraryMaxWidth: $('#libraryMaxWidth'), libraryMinHeight: $('#libraryMinHeight'), libraryMaxHeight: $('#libraryMaxHeight'), libraryMinSize: $('#libraryMinSize'), libraryMaxSize: $('#libraryMaxSize'), librarySort: $('#librarySort'),
@@ -702,7 +711,7 @@ async function init() {
   window.addEventListener('collector-library-changed', () => scheduleLibraryRefresh());
   syncBrowserTextScale().catch(() => {});
 
-  const defaults = { gridSize: 'standard', filters: {}, saveAs: false, searchQuery: '', sort: 'page', originalOnly: false, aspectRatio: 'all', zipLayout: 'flat', conflictAction: 'uniquify', filenameTemplate: '{name}', dateFolder: false, language: null, filterPresets: [], selectionPresets: [], scanLimit: 500, autoScroll: false, tabScope: 'current', selectedTabIds: [], themeMode: 'auto', compactMode: false, scanRules: normalizeScanRules(), siteAdapters: [], smartCollectionsVersion: SMART_COLLECTIONS_VERSION, smartCollections: [], syncSettings: false };
+  const defaults = { galleryLayout: 'flow', galleryInfo: false, gridSize: 'standard', filters: {}, saveAs: false, searchQuery: '', sort: 'page', originalOnly: false, aspectRatio: 'all', zipLayout: 'flat', conflictAction: 'uniquify', namingMode: null, filenameTemplate: '{name}', dateFolder: false, language: null, filterPresets: [], selectionPresets: [], scanLimit: 500, autoScroll: false, tabScope: 'current', selectedTabIds: [], themeMode: 'auto', compactMode: false, scanRules: normalizeScanRules(), siteAdapters: [], smartCollectionsVersion: SMART_COLLECTIONS_VERSION, smartCollections: [], syncSettings: false };
   let saved = defaults;
   try {
     saved = (await withTimeout(() => chrome.storage.local.get(defaults), 1500, t('timeoutSettings'))) || defaults;
@@ -727,6 +736,7 @@ async function init() {
   state.aspectRatio = ['all', 'landscape', 'portrait', 'square'].includes(saved.aspectRatio) ? saved.aspectRatio : 'all';
   state.zipLayout = ['flat', 'domain', 'format', 'domain-format', 'page', 'date', 'domain-page', 'domain-date'].includes(configuration.zipLayout) ? configuration.zipLayout : 'flat';
   state.conflictAction = ['uniquify', 'overwrite', 'prompt'].includes(configuration.conflictAction) ? configuration.conflictAction : 'uniquify';
+  state.namingMode = MediaCore.namingMode(synced?.filenameTemplate && !synced.namingMode ? synced : configuration);
   state.filenameTemplate = typeof configuration.filenameTemplate === 'string' && configuration.filenameTemplate.trim() ? configuration.filenameTemplate : '{name}';
   state.dateFolder = Boolean(configuration.dateFolder);
   // Opening the collector always starts on the active page, even when local
@@ -736,6 +746,8 @@ async function init() {
   state.selectedTabIds = new Set((Array.isArray(saved.selectedTabIds) ? saved.selectedTabIds : []).map(Number).filter((id) => Number.isInteger(id) && id > 0));
   state.themeMode = ['auto', 'light', 'dark'].includes(configuration.themeMode) ? configuration.themeMode : 'auto';
   state.compactMode = Boolean(configuration.compactMode);
+  state.galleryLayout = saved.galleryLayout === 'square' ? 'square' : 'flow';
+  state.galleryInfo = saved.galleryInfo === true;
   state.gridSize = WorkbenchCore.normalizeGridSize(saved.gridSize);
   if (!userChangedLanguage) state.language = saved.language === 'en' || saved.language === 'zh' ? saved.language : detectLanguage();
   state.filterPresets = Array.isArray(saved.filterPresets) ? saved.filterPresets : [];
@@ -768,7 +780,7 @@ async function init() {
   if (els.aspectRatio) els.aspectRatio.value = state.aspectRatio;
   if (els.zipLayout) els.zipLayout.value = state.zipLayout;
   if (els.conflictAction) els.conflictAction.value = state.conflictAction;
-  if (els.filenameTemplate) els.filenameTemplate.value = state.filenameTemplate;
+  syncNamingControls();
   if (els.dateFolder) els.dateFolder.checked = state.dateFolder;
   if (els.multiPageScope) els.multiPageScope.value = state.tabScope;
   if (els.themeMode) els.themeMode.value = state.themeMode;
@@ -966,12 +978,14 @@ function bindEvents() {
   on(els.importLibraryFile, 'change', importLibraryData);
   on(els.clearHistory, 'click', async () => {
     if (!await confirmUIAction(t('clearHistoryConfirm'), () => ImageCollectorDB.clearHistory())) return;
+    recentPreviewUrls.clear();
     await loadHistory();
     showToast(t('historyCleared'), { kind: 'success' });
   });
   on(els.retryMetadata, 'click', () => retryMissingMetadata());
   on(els.scopeIndicator, 'click', () => {
     if (!els.multiPagePanel) return;
+    showCaptureTools();
     els.multiPagePanel.open = true;
     els.multiPagePanel.scrollIntoView({ block: 'nearest' });
   });
@@ -1053,6 +1067,11 @@ function bindEvents() {
   on(els.conflictAction, 'change', () => {
     state.conflictAction = ['uniquify', 'overwrite', 'prompt'].includes(els.conflictAction.value) ? els.conflictAction.value : 'uniquify';
     els.conflictAction.value = state.conflictAction;
+    saveRuleConfiguration();
+  });
+  on(els.namingMode, 'change', () => {
+    state.namingMode = els.namingMode.value;
+    syncNamingControls();
     saveRuleConfiguration();
   });
   on(els.filenameTemplate, 'change', () => {
@@ -1171,6 +1190,11 @@ function bindEvents() {
       else if (event.key === 'Tab') trapBatchActionFocus(event);
       return;
     }
+    if (galleryTrigger) {
+      if (event.key === 'Escape') { event.preventDefault(); closeGalleryDialog(); }
+      else if (event.key === 'Tab') trapDialogFocus(document.querySelector('#galleryDialog'), event);
+      return;
+    }
     if (els.previewModal.hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); closePreview(); return; }
     if (event.key === 'Tab') { trapPreviewFocus(event); return; }
@@ -1182,12 +1206,12 @@ function bindEvents() {
     // 3.7.0：这些快捷键是“当前页面”视图专用。此前在素材库/历史/任务/设置页按
     // ⌘A 或 / 会点到隐藏的页面控件并把用户意外切回页面视图，属于跨视图误操作。
     if (state.view !== 'page') return;
-    if (!els.previewModal.hidden || !els.batchActionModal.hidden) return;
+    if (galleryTrigger || !els.previewModal.hidden || !els.batchActionModal.hidden) return;
     if (event.target.matches('input, textarea, select')) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && key === 'a') { event.preventDefault(); els.selectAll.click(); return; }
     if (key === 'i') { event.preventDefault(); els.invertSelection.click(); return; }
-    if (key === '/') { event.preventDefault(); els.searchInput.focus(); return; }
+    if (key === '/') { event.preventDefault(); showGallerySearch(els.searchInput); return; }
     if (key === 'r') { event.preventDefault(); scanPage(); }
   });
 }
@@ -1200,8 +1224,23 @@ async function refreshLibraryData() {
     updateLibraryMetricLimits(records);
     state.collections = collections;
     state.libraryRecords = new Map(records.map((record) => [record.url, record]));
+    const previewKind = MediaCore.mediaKind(state.preview);
+    let categoryChanged = false;
+    for (const item of state.images) {
+      const animated = state.libraryRecords.get(item.url)?.animated;
+      if (animated === true && !item.animated) {
+        item.animated = true;
+        categoryChanged = true;
+      }
+    }
+    if (categoryChanged) applyFilters();
     if (state.preview) {
       const latest = state.libraryRecords.get(state.preview.url);
+      if (latest?.animated && !els.previewModal.hidden && previewKind !== 'animated') {
+        state.preview.animated = true;
+        updatePreviewLabels(state.preview);
+        globalThis.CollectorWorkflows?.previewChanged(state.preview);
+      }
       if (latest && JSON.stringify([state.preview.tags, state.preview.collectionIds]) !== JSON.stringify([latest.tags, latest.collectionIds])) {
         state.preview = { ...state.preview, tags: latest.tags, collectionIds: latest.collectionIds };
         if (!els.previewModal.hidden) renderPreviewDetails(state.preview);
@@ -1223,11 +1262,11 @@ async function refreshLibraryData() {
       if (!matchesSmartCollection(record, state.librarySmartCollection)) return false;
       if (state.libraryCollection === '__uncategorized' && record.collectionIds?.length) return false;
       if (state.libraryCollection && state.libraryCollection !== '__uncategorized' && !record.collectionIds?.includes(state.libraryCollection)) return false;
-      if (state.libraryFormat !== 'all' && formatCategory(record.format) !== state.libraryFormat) return false;
+      if (state.libraryFormat !== 'all' && MediaCore.formatCategory(record) !== state.libraryFormat) return false;
       if (!matchesSharedMetricFilters(record, commonLibraryFilters)) return false;
       if (!state.librarySearch) return true;
       const query = state.librarySearch.toLowerCase();
-      return [record.url, record.domain, record.format, record.alt, ...record.tags]
+      return [record.url, record.domain, record.format, mediaTitle(record), ...record.tags]
         .join(' ').toLowerCase().includes(query);
     }).sort((left, right) => {
       if (state.librarySort === 'width') return (right.width || 0) - (left.width || 0);
@@ -1237,7 +1276,10 @@ async function refreshLibraryData() {
     });
     // Filters never clear selection; prune only resources actually removed from storage.
     state.librarySelected.forEach((url) => { if (!state.libraryRecords.has(url)) state.librarySelected.delete(url); });
-    els.favoriteCount.textContent = records.filter((record) => record.favorite).length;
+    const favoriteTotal = records.filter((record) => record.favorite).length;
+    els.favoriteCount.hidden = !favoriteTotal;
+    els.favoriteCount.textContent = favoriteTotal > 999 ? '999+' : String(favoriteTotal);
+    els.favoriteCount.title = String(favoriteTotal);
     els.libraryScope.value = state.libraryScope;
     renderSmartCollectionOptions(records);
     els.librarySmartCollection.value = state.librarySmartCollection;
@@ -1256,6 +1298,7 @@ async function refreshLibraryData() {
     if (refreshToken !== state.libraryRefreshToken) return;
     state.libraryRecords = new Map();
     state.libraryResults = [];
+    els.favoriteCount.hidden = true;
     els.favoriteCount.textContent = '0';
     if (state.view === 'library') {
       els.librarySummary.textContent = t('storageUnavailable');
@@ -1514,12 +1557,12 @@ async function importScanConfiguration(event, retainedFile = null) {
     const tabScope = ['current', 'selected', 'window'].includes(settings.tabScope) ? settings.tabScope : 'current';
     const themeMode = ['auto', 'light', 'dark'].includes(settings.themeMode) ? settings.themeMode : 'auto';
     const compactMode = Boolean(settings.compactMode);
-    if (!await saveRuleConfiguration({ scanRules, siteAdapters, smartCollections, scanLimit, autoScroll, zipLayout, conflictAction, filenameTemplate, dateFolder, tabScope, themeMode, compactMode }, { host, retry: () => importScanConfiguration(null, file) })) return;
+    if (!await saveRuleConfiguration({ scanRules, siteAdapters, smartCollections, scanLimit, autoScroll, zipLayout, conflictAction, namingMode: MediaCore.namingMode(settings), filenameTemplate, dateFolder, tabScope, themeMode, compactMode }, { host, retry: () => importScanConfiguration(null, file) })) return;
     if (els.scanLimit) els.scanLimit.value = String(state.scanLimit);
     if (els.autoScroll) els.autoScroll.checked = state.autoScroll;
     if (els.zipLayout) els.zipLayout.value = state.zipLayout;
     if (els.conflictAction) els.conflictAction.value = state.conflictAction;
-    if (els.filenameTemplate) els.filenameTemplate.value = state.filenameTemplate;
+    syncNamingControls();
     if (els.dateFolder) els.dateFolder.checked = state.dateFolder;
     if (els.multiPageScope) els.multiPageScope.value = state.tabScope;
     if (els.themeMode) els.themeMode.value = state.themeMode;
@@ -1579,8 +1622,8 @@ function renderSmartCollectionOptions(records = [...state.libraryRecords.values(
     els.librarySmartCollection.append(group);
   };
   addGroup(t('smartDimensions'), [['smart:landscape', t('landscape')], ['smart:portrait', t('portrait')], ['smart:square', t('square')], ['smart:large', t('smartLarge')]]);
-  const formats = [...new Set(records.map((record) => formatCategory(record.format)))].filter((format) => format !== 'other');
-  addGroup(t('smartFormats'), formats.map((format) => [`smart:format:${format}`, format.toUpperCase()]));
+  const formats = [...new Set(records.map((record) => MediaCore.formatCategory(record)))].filter((format) => format !== 'other');
+  addGroup(t('smartFormats'), formats.map((format) => [`smart:format:${format}`, formatLabel(format)]));
   const domains = [...new Set(records.map((record) => record.domain).filter(Boolean))].sort().slice(0, 12);
   addGroup(t('smartSites'), domains.map((domain) => [`smart:domain:${domain}`, domain]));
   addGroup(t('smartDates'), [['smart:today', t('smartToday')], ['smart:week', t('smartWeek')], ['smart:month', t('smartMonth')], ['smart:older', t('smartOlder')]]);
@@ -1602,7 +1645,7 @@ function matchesSmartCollection(record, value) {
   if (value === 'smart:portrait') return aspectCategory(ratio) === 'portrait';
   if (value === 'smart:square') return aspectCategory(ratio) === 'square';
   if (value === 'smart:large') return (record.width >= 1920 && record.height >= 1080) || (record.width * record.height >= 2073600);
-  if (value.startsWith('smart:format:')) return formatCategory(record.format) === value.slice(13);
+  if (value.startsWith('smart:format:')) return MediaCore.formatCategory(record) === value.slice(13);
   if (value.startsWith('smart:domain:')) return record.domain === value.slice(13);
   const age = Date.now() - (Number(record.updatedAt) || 0);
   if (value === 'smart:today') return age < 86400000;
@@ -1633,7 +1676,7 @@ function smartConditionMatches(record, condition) {
     if (normalized.field === 'aspect') value = record.width && record.height ? record.width / record.height : 0;
     return smartRangeMatches(value, normalized.min, normalized.max);
   }
-  if (normalized.field === 'format') return formatCategory(record.format) === normalized.value;
+  if (normalized.field === 'format') return MediaCore.formatCategory(record) === normalized.value;
   if (normalized.field === 'domain') return String(record.domain || '').toLowerCase().includes(normalized.value.toLowerCase());
   if (normalized.field === 'source') return sourceCategory(record.source) === sourceCategory(normalized.value);
   if (normalized.field === 'date') {
@@ -1687,7 +1730,7 @@ function renderSmartConditionRow(row, condition) {
     if (unit) editor.append(Object.assign(document.createElement('span'), { className: 'smart-unit', textContent: unit }));
   } else if (condition.field === 'format') {
     const select = document.createElement('select'); select.dataset.smartValue = 'true';
-    SMART_FORMATS.forEach((format) => select.append(new Option(format.toUpperCase(), format)));
+    SMART_FORMATS.forEach((format) => select.append(new Option(formatLabel(format), format)));
     select.value = condition.value; editor.append(select);
   } else if (condition.field === 'date') {
     const select = document.createElement('select'); select.dataset.smartValue = 'true';
@@ -1913,10 +1956,14 @@ async function loadSniffedVideos(tabs = state.pageRecords.length ? state.pageRec
 function mergeSniffedVideosIntoResults() {
   if (!Array.isArray(state.images) || !Array.isArray(state.sniffedVideos) || !state.sniffedVideos.length) return;
   const existing = new Set(state.images.map((image) => image.url));
+  const clips = new Set(state.images.map(image => MediaCore.xClipKey(image.url)).filter(Boolean));
   const scopedTabs = new Set(state.images.filter(image => image.xPostMedia).map(image => image.tabId));
   const additions = [];
   for (const video of state.sniffedVideos) {
     if (!video?.url || existing.has(video.url) || scopedTabs.has(video.tabId)) continue;
+    const clip = MediaCore.xClipKey(video.url);
+    if (clip && clips.has(clip)) continue;
+    if (clip) clips.add(clip);
     existing.add(video.url);
     const format = video.kind === 'manifest'
       ? (/mpl|dash|\.mpd/i.test(video.format || '') ? 'mpd' : 'm3u8')
@@ -2012,8 +2059,12 @@ function renderVideoSniffPanel() {
   els.sniffedVideoList.append(fragment);
 }
 
+function activeDownloadOptions(overrides) {
+  return MediaCore.downloadOptions(overrides || { ...state.outputPreferences, saveAs: state.saveAs, zipLayout: state.zipLayout, conflictAction: state.conflictAction, namingMode: state.namingMode, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language });
+}
+
 async function downloadSniffedVideo(video, overrides = null) {
-  const settings = MediaCore.downloadOptions(overrides || { ...state.outputPreferences, saveAs: state.saveAs, conflictAction: state.conflictAction, language: state.language });
+  const settings = activeDownloadOptions(overrides);
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   state.downloadJobId = jobId;
   state.hasSubmittedDownload = true;
@@ -2032,6 +2083,7 @@ async function downloadSniffedVideo(video, overrides = null) {
 }
 
 function switchView(view) {
+  closeGalleryDialog();
   const previousView = document.getElementById(state.view === 'tasks' ? 'taskView' : state.view + 'View');
   if (previousView) viewScrollPositions.set(state.view, previousView.scrollTop);
   state.view = view;
@@ -2263,9 +2315,9 @@ function createLibraryCard(record) {
   const card = document.createElement('article');
   card.dataset.url = record.url;
   card.className = 'library-card';
-  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'library-card-check'; checkbox.checked = state.librarySelected.has(record.url); checkbox.setAttribute('aria-label', t('selectNamedImage', { name: fileName(record.url) }));
+  const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'library-card-check'; checkbox.checked = state.librarySelected.has(record.url); checkbox.setAttribute('aria-label', mediaText(record, 'select', { dimensions: fileName(record.url) }));
   checkbox.addEventListener('click', (event) => event.stopPropagation());
-  checkbox.addEventListener('change', () => { if (checkbox.checked) state.librarySelected.add(record.url); else state.librarySelected.delete(record.url); renderLibrary(); });
+  checkbox.addEventListener('change', () => setGallerySelection(record, true, checkbox.checked));
   const wrap = document.createElement('div'); wrap.className = 'thumbnail-wrap';
   markAnimatedThumbnail(wrap, record);
   const thumbnail = createThumbnailElement(record);
@@ -2273,9 +2325,9 @@ function createLibraryCard(record) {
   thumbnail.addEventListener('click', (event) => { event.stopPropagation(); openPreview(record); });
   wrap.append(thumbnail);
   const actions = document.createElement('div'); actions.className = 'library-card-actions';
-  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `library-favorite${record.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = record.favorite ? t('removeFavorite') : t('favorite'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', record.favorite ? 'true' : 'false');
+  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `library-favorite${record.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = record.favorite ? t('removeFavorite') : mediaText(record, 'favorite'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', record.favorite ? 'true' : 'false');
   favorite.addEventListener('click', async () => { await toggleFavorite(record); });
-  const download = document.createElement('button'); download.type = 'button'; download.replaceChildren(WorkbenchUI.icon('tasks')); download.title = t('downloadImage'); download.setAttribute('aria-label', t('downloadImage'));
+  const download = document.createElement('button'); download.type = 'button'; download.replaceChildren(WorkbenchUI.icon('tasks')); download.title = mediaText(record, 'download'); download.setAttribute('aria-label', download.title);
   download.addEventListener('click', () => downloadImages([record], false));
   actions.append(favorite, download);
   const meta = document.createElement('div'); meta.className = 'card-meta';
@@ -2746,7 +2798,7 @@ async function loadScanResult(scan, restoreFilters = true) {
   const summary = pageSummaryForTabs(historyPages(scan).map((page) => ({ title: page.pageTitle, url: page.pageUrl, id: page.tabId })));
   setText(els.pageTitle, summary.title);
   setText(els.pageUrl, summary.url);
-  setPageIcon(summary.icon);
+  setPageIcon(summary.icon, summary.url);
   switchView('page');
   applyFilters();
   updateScanStatus();
@@ -2921,10 +2973,14 @@ function renderTasks() {
   document.querySelector('#taskPageSummary').textContent = t('taskPageSummary', { page, count: records.length, total: state.taskTotal });
   document.querySelector('#previousTaskPage').disabled = state.taskPageHistory.length === 0;
   document.querySelector('#nextTaskPage').disabled = !state.taskNextCursor;
+  document.querySelector('.wb-task-pagination').hidden = page === 1 && !state.taskNextCursor;
+  const failures = state.taskFilter === 'failed';
+  document.querySelector('#taskReason').closest('label').hidden = !failures;
+  els.retryAllTasks.hidden = els.exportFailureReport.hidden = !failures;
   els.taskEmpty.hidden = records.length !== 0;
-  if (state.taskRecords.length && !records.length) {
+  if (state.taskFilter !== 'all' && !records.length) {
     els.taskEmpty.querySelector('strong').textContent = WorkbenchUI.label(state.language, 'emptyTasks');
-    els.taskEmpty.querySelector('span').textContent = WorkbenchUI.label(state.language, 'taskAll');
+    els.taskEmpty.querySelector('span').textContent = '';
   } else {
     els.taskEmpty.querySelector('strong').textContent = t('taskEmpty');
     els.taskEmpty.querySelector('span').textContent = t('taskEmptyHint');
@@ -2933,9 +2989,9 @@ function renderTasks() {
   records.forEach((record) => {
     const item = document.createElement('article'); item.className = 'task-item'; item.dataset.taskId = record.id;
     const header = document.createElement('div'); header.className = 'task-item-header';
-    const title = document.createElement('strong'); title.textContent = record.kind === 'zip' ? t('downloadZip') : t('imageDownload');
+    const title = document.createElement('strong'); title.textContent = downloadTitle(record);
     const status = document.createElement('span'); status.className = `task-status ${record.status}`; status.textContent = taskStatusLabel(record.status);
-    header.append(title, status);
+    header.append(WorkbenchUI.icon(record.kind === 'zip' ? 'tasks' : 'page'), title, status);
     const progress = document.createElement('div'); progress.className = 'task-progress-track';
     const bar = document.createElement('span'); bar.style.width = `${Math.max(0, Math.min(100, record.percent || 0))}%`; progress.append(bar);
     const detail = document.createElement('div'); detail.className = 'task-detail'; detail.textContent = record.detail || `${record.count || 0} ${t('items')}`;
@@ -2971,6 +3027,7 @@ function renderTasks() {
       const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'subtle-button'; copy.textContent = t('copyFailureUrls'); copy.addEventListener('click', () => copyFailureUrls(record));
       footer.append(retry, copy);
     }
+    progress.hidden = record.status === 'completed';
     item.append(header, progress, detail);
     if (failureDetails) item.append(failureDetails);
     item.append(footer); els.taskList.append(item);
@@ -3051,17 +3108,40 @@ function previewCandidates(image, preferDisplay = false) {
   return MediaCore.candidates(image, preferDisplay);
 }
 
-// 动图预览：GIF 由 <img> 原生播放；视频格式（Live Photo / 短视频）必须走 <video>。
-// 只依据记录自身的格式 / MIME / 候选地址判断，不依赖页面运行时状态。
 const VIDEO_FORMATS = MediaCore.VIDEO_FORMATS;
-// 视频结果判定：嗅探注入的记录、视频 MIME、流媒体格式都算视频分类，
-// 让它们能被“视频”tab 单独筛出。区别于 isAnimatedVideoRecord：后者用于预览渲染。
+
 function isVideoResult(image) {
+  return MediaCore.mediaKind(image) === 'video';
+}
+
+// Player choice follows the file, including Live Photos encoded as MOV.
+function isAnimatedVideoRecord(image) {
   return MediaCore.isVideoRecord(image);
 }
 
-function isAnimatedVideoRecord(image) {
-  return MediaCore.isVideoRecord(image);
+const mediaLabels = {
+  image: { type: 'imageType', download: 'downloadImage', favorite: 'favoriteImage', select: 'selectImage', task: 'imageDownload' },
+  animated: { type: 'animated', download: 'downloadAnimated', favorite: 'favoriteAnimated', select: 'selectAnimated', task: 'animatedDownload' },
+  video: { type: 'formatVideo', download: 'downloadVideo', favorite: 'favoriteVideo', select: 'selectVideo', task: 'videoDownload' }
+};
+
+function mediaText(image, action, values) {
+  return t(mediaLabels[MediaCore.mediaKind(image)][action], values);
+}
+
+function downloadTitle(record) {
+  const kind = MediaCore.downloadKind(record);
+  const label = t(kind === 'zip' ? 'downloadZip' : kind === 'mixed' ? 'mixedDownload' : mediaLabels[kind].task);
+  const saved = record.browserDownloads?.length === 1 && record.browserDownloads[0].filename;
+  return saved ? label + ' · ' + saved : label;
+}
+
+function mediaTitle(image) {
+  const alt = String(image.alt || '').trim();
+  const kind = MediaCore.mediaKind(image);
+  if (kind === 'image') return alt;
+  const generated = MediaCore.isGeneratedMediaLabel(alt);
+  return (!generated && alt) || (image.name && !MediaCore.isGeneratedMediaLabel(image.name) ? image.name : mediaText(image, 'type'));
 }
 
 function previewMedia(image) {
@@ -3076,9 +3156,9 @@ function showPreviewUnavailable(container, image) {
   // Videos cannot be shown through a static <img>; say so explicitly instead
   // of the misleading generic "preview unavailable" copy.
   if (isAnimatedVideoRecord(image)) {
-    button.replaceChildren(WorkbenchUI.icon('play'), document.createTextNode(t('formatVideo')));
+    button.replaceChildren(WorkbenchUI.icon('play'), document.createTextNode(mediaText(image, 'type')));
     button.classList.add('video-thumbnail-fallback');
-    button.title = t('videoThumbnailHint');
+    button.title = isVideoResult(image) ? t('videoThumbnailHint') : t('previewRetry');
   } else {
     button.textContent = t('previewUnavailable');
     button.title = t('previewRetry');
@@ -3088,9 +3168,9 @@ function showPreviewUnavailable(container, image) {
   container.classList.add('thumbnail-unavailable');
 }
 
-// 动图缩略图标记：视频格式无法用静态 <img> 呈现首帧，用角标提示可播放。
 function markAnimatedThumbnail(wrap, image) {
-  if (wrap && isAnimatedVideoRecord(image)) wrap.dataset.animated = 'true';
+  const kind = MediaCore.mediaKind(image);
+  if (kind !== 'image') wrap.dataset.mediaKind = kind;
 }
 
 // 视频卡片的缩略图必须用 <video>：静态 <img> 无法解码 mp4/webm，会一直显示
@@ -3105,12 +3185,12 @@ function createThumbnailElement(image) {
     video.setAttribute('playsinline', '');
     video.preload = 'metadata';
     video.disablePictureInPicture = true;
-    video.setAttribute('aria-label', image.alt || t('webImage'));
+    video.setAttribute('aria-label', mediaTitle(image));
     return video;
   }
   const thumbnail = document.createElement('img');
   thumbnail.className = 'thumbnail';
-  thumbnail.alt = image.alt || t('webImage');
+  thumbnail.alt = mediaTitle(image) || t('webImage');
   thumbnail.loading = 'lazy';
   return thumbnail;
 }
@@ -3124,6 +3204,16 @@ function withFirstFrame(url) {
 // 视频缩略图：只加载元数据并 seek 到首帧，成功后即为静态封面；
 // m3u8/mpd 清单与防盗链拦截无法直接解码，退回「▶ 视频」占位。
 async function loadVideoThumbnail(image, video, wrap) {
+  if (image.posterUrl && /^https:\/\/pbs\.twimg\.(com|cn)\//i.test(image.posterUrl)) {
+    const poster = new Image();
+    poster.onload = () => {
+      video.poster = poster.src;
+      video.classList.add('thumbnail-video-ready');
+    };
+    poster.onerror = () => void loadVideoThumbnail({ ...image, posterUrl: '' }, video, wrap);
+    poster.src = image.posterUrl;
+    return;
+  }
   await preparePreviewRequest(image);
   const candidates = previewCandidates(image, true)
     // Page-scoped blob:/data: URLs cannot be decoded from the side panel, and
@@ -3218,41 +3308,62 @@ function renderPreviewNavigation() {
   const total = state.previewList.length;
   const current = state.previewIndex >= 0 ? state.previewIndex + 1 : 0;
   if (els.previewPosition) els.previewPosition.textContent = t('previewPosition', { current, total });
-  if (els.previewPrevious) els.previewPrevious.disabled = state.previewIndex <= 0;
-  if (els.previewNext) els.previewNext.disabled = state.previewIndex < 0 || state.previewIndex >= total - 1;
+  if (els.previewPrevious) els.previewPrevious.disabled = total < 2;
+  if (els.previewNext) els.previewNext.disabled = total < 2;
+}
+
+function setPreviewTitle(image) {
+  const filename = image.name || fileName(previewCandidates(image)[0]);
+  const alt = mediaTitle(image);
+  els.previewTitle.title = filename;
+  els.previewTitle.textContent = alt || (/^[a-f0-9_-]{18,}\.\w+$/i.test(filename) ? t('preview') : filename);
+}
+
+function updatePreviewLabels(image) {
+  setPreviewTitle(image);
+  els.previewAnimatedBadge.hidden = MediaCore.mediaKind(image) === 'image';
+  els.previewAnimatedBadge.textContent = mediaText(image, 'type');
+  els.previewDownload.textContent = mediaText(image, 'download');
+  els.previewImage.alt = mediaTitle(image) || t('imagePreview');
+  els.previewVideo.setAttribute('aria-label', mediaTitle(image) || mediaText(image, 'type'));
+  updatePreviewActions();
 }
 
 function updatePreviewContent(image) {
   const saved = state.libraryRecords.get(image.url);
-  if (saved) image = { ...image, tags: saved.tags, collectionIds: saved.collectionIds };
+  if (saved) image = { ...image, animated: image.animated ?? saved.animated, tags: saved.tags, collectionIds: saved.collectionIds };
   const primaryUrl = previewCandidates(image)[0];
   if (!primaryUrl) return false;
   const isVideo = isAnimatedVideoRecord(image);
+  if (isVideoResult(image)) image = { ...image };
   state.preview = image;
   globalThis.CollectorWorkflows?.previewChanged(image);
   state.previewZoom = 1;
-  els.previewImage.alt = image.alt || t('imagePreview');
   els.previewVideo.pause();
   els.previewImage.hidden = isVideo;
   els.previewVideo.hidden = !isVideo;
-  if (els.previewAnimatedBadge) {
-    els.previewAnimatedBadge.hidden = !isVideo;
-    els.previewAnimatedBadge.textContent = t('animated');
-  }
-  els.previewTitle.textContent = image.name || fileName(primaryUrl);
-  els.previewMeta.textContent = (image.width && image.height ? image.width + ' × ' + image.height + 'px' : t('unknownSize')) + ' · ' + formatLabel(image.format) + (image.original ? ' · ' + t('original') : '');
+  updatePreviewLabels(image);
+  recentPreviewUrls.delete(image.url);
+  recentPreviewUrls.add(image.url);
+  if (recentPreviewUrls.size > 12) recentPreviewUrls.delete(recentPreviewUrls.values().next().value);
+  document.querySelector('.preview-body').scrollTop = 0;
+  document.querySelector('.preview-stage').scrollTo(0, 0);
+  renderPreviewMetadata(image);
   renderPreviewDetails(image);
   updatePreviewZoom();
   renderPreviewNavigation();
-  updatePreviewFavorite();
   loadPreviewWithFallback(image);
   return true;
+}
+
+function renderPreviewMetadata(image) {
+  els.previewMeta.textContent = (image.width && image.height ? image.width + ' × ' + image.height + 'px' : t('unknownSize')) + ' · ' + formatLabel(image.format) + (image.original ? ' · ' + t('original') : '');
 }
 
 function renderPreviewDetails(image) {
   if (!els.previewDetailsList) return;
   els.previewDetailsList.replaceChildren();
-  const details = [[t('detailUrl'), image.url], [t('detailSourceElement'), image.sourceElement || image.source], [t('detailIframe'), image.iframe ? t('detailYes') : t('detailNo')], [t('detailMime'), image.mime || image.format], [t('detailFileSize'), formatBytes(image.size || 0)], [t('detailCache'), image.cacheState || 'unknown'], [t('detailCollections'), (image.collectionIds || []).map((id) => state.collections.find((c) => c.id === id)?.name || id).join(', ') || t('detailUncategorized')], [t('detailContentHash'), image.contentHash || t('detailNotAnalyzed')], [t('detailPerceptualHash'), image.perceptualHash || t('detailNotAnalyzed')]];
+  const details = [[t('detailUrl'), image.preferredUrl || image.url], [t('detailSourceElement'), image.sourceElement || image.source], [t('detailIframe'), image.iframe ? t('detailYes') : t('detailNo')], [t('detailMime'), image.mime || image.format], [t('detailFileSize'), formatBytes(image.size || 0)], [t('detailCache'), image.cacheState || 'unknown'], [t('detailCollections'), (image.collectionIds || []).map((id) => state.collections.find((c) => c.id === id)?.name || id).join(', ') || t('detailUncategorized')], [t('detailContentHash'), image.contentHash || t('detailNotAnalyzed')], [t('detailPerceptualHash'), image.perceptualHash || t('detailNotAnalyzed')]];
   details.forEach(([label, value]) => { const dt = document.createElement('dt'); dt.textContent = label; const dd = document.createElement('dd'); dd.textContent = String(value || '—'); dd.title = String(value || ''); els.previewDetailsList.append(dt, dd); });
   if (els.previewCandidates) { els.previewCandidates.replaceChildren(); previewCandidates(image).concat(image.candidateUrls || []).filter((url, i, arr) => arr.indexOf(url) === i).forEach((url) => { const button = document.createElement('button'); button.type = 'button'; button.className = 'candidate-url'; button.textContent = url; button.title = url; button.addEventListener('click', () => copyText(url)); els.previewCandidates.append(button); }); }
   if (els.previewCollectionSelect) { els.previewCollectionSelect.replaceChildren(); const none = document.createElement('option'); none.value = ''; none.textContent = t('addToCollection'); els.previewCollectionSelect.append(none); state.collections.forEach((collection) => { const option = document.createElement('option'); option.value = collection.id; option.textContent = collection.name; els.previewCollectionSelect.append(option); }); }
@@ -3262,13 +3373,13 @@ async function copyText(value) { try { await navigator.clipboard.writeText(Strin
 function copyPreviewCandidates() { if (state.preview) copyText(previewCandidates(state.preview).concat(state.preview.candidateUrls || []).filter((url, i, arr) => arr.indexOf(url) === i).join('\n')); }
 
 function openPreviewFromList(image) {
-  const list = state.view === 'library' ? state.libraryResults : state.filtered;
+  const list = state.view === 'history' ? recentPreviewItems() : state.view === 'library' ? state.libraryResults : state.filtered;
   state.previewList = list.some((item) => item.url === image.url) ? [...list] : [image, ...list];
   state.previewIndex = state.previewList.findIndex((item) => item.url === image.url);
   if (!updatePreviewContent(image)) return;
   previewReturnFocus = document.activeElement;
   previewReturnResource = image.url;
-  updatePreviewFavorite();
+  updatePreviewActions();
   els.previewModal.hidden = false;
   syncModalPresentation();
   els.closePreview.focus();
@@ -3276,10 +3387,11 @@ function openPreviewFromList(image) {
 
 function navigatePreview(delta) {
   if (els.previewModal.hidden || !state.previewList.length) return;
-  const nextIndex = state.previewIndex + delta;
-  if (nextIndex < 0 || nextIndex >= state.previewList.length) return;
-  state.previewIndex = nextIndex;
-  updatePreviewContent(state.previewList[nextIndex]);
+  const total = state.previewList.length;
+  if (total < 2) return;
+  const previous = state.previewIndex;
+  state.previewIndex = (previous + delta + total) % total;
+  if (!updatePreviewContent(state.previewList[state.previewIndex])) state.previewIndex = previous;
 }
 
 function showPreviewError(detail = '') {
@@ -3292,14 +3404,17 @@ function showPreviewError(detail = '') {
   if (els.previewErrorDetail) els.previewErrorDetail.textContent = detail || t('previewFailureHint');
 }
 
-async function loadPreviewFromCache(image, token) {
+async function loadPreviewFromCache(image, token, cacheKey = MediaCore.videoCacheKey(image)) {
   try {
-    const record = await ImageCollectorDB.getCachedImage(image.url);
+    const record = await ImageCollectorDB.getCachedImage(cacheKey);
     if (token !== previewLoadToken) return false;
     if (!record?.blob) return false;
     releasePreviewObjectUrl();
     state.previewObjectUrl = URL.createObjectURL(record.blob);
     const media = previewMedia(image);
+    if (media === els.previewVideo) media.onerror = () => {
+      if (token === previewLoadToken) showPreviewError(t('previewUnavailable'));
+    };
     media.src = state.previewObjectUrl;
     media.hidden = false;
     els.previewError.hidden = true;
@@ -3310,8 +3425,35 @@ async function loadPreviewFromCache(image, token) {
   }
 }
 
+let streamPreviewPort = null;
+function stopStreamPreview() {
+  streamPreviewPort?.disconnect();
+  streamPreviewPort = null;
+}
+
+function prepareStreamPreview(image, token) {
+  const port = chrome.runtime.connect({ name: 'stream-preview' });
+  streamPreviewPort = port;
+  port.onDisconnect.addListener(() => {
+    if (token !== previewLoadToken || streamPreviewPort !== port) return;
+    streamPreviewPort = null;
+    els.retryPreview.disabled = false;
+    showPreviewError(t('previewUnavailable'));
+  });
+  port.onMessage.addListener(async (result) => {
+    if (token !== previewLoadToken || streamPreviewPort !== port) return;
+    stopStreamPreview();
+    els.retryPreview.disabled = false;
+    if (result.ok && await loadPreviewFromCache(image, token, result.cacheKey)) return;
+    if (token === previewLoadToken) showPreviewError(result.error || t('previewUnavailable'));
+  });
+  port.postMessage({ image: MediaCore.downloadDescriptor(image), language: state.language, videoMaxHeight: state.outputPreferences.videoMaxHeight });
+}
+
 async function loadPreviewWithFallback(image, options = {}) {
-  const candidates = previewCandidates(image, Boolean(options.retry));
+  stopStreamPreview();
+  const candidates = image.preferredUrl && (image.requestedVideoHeight || image.preferredUrl !== image.url) && !image.youtubeId && MediaCore.isVideoRecord(image)
+    ? [image.preferredUrl] : previewCandidates(image, Boolean(options.retry));
   const token = ++previewLoadToken;
   const isVideo = isAnimatedVideoRecord(image);
   const media = isVideo ? els.previewVideo : els.previewImage;
@@ -3333,6 +3475,19 @@ async function loadPreviewWithFallback(image, options = {}) {
   els.previewVideo.pause();
   els.previewVideo.removeAttribute('src');
   media.hidden = false;
+  if (MediaCore.isStreamManifest(image)) {
+    media.hidden = true;
+    media.load();
+    els.previewError.hidden = false;
+    els.previewErrorText.textContent = t('youtubePreviewLoading');
+    els.retryPreview.disabled = true;
+    if (!options.retry && await loadPreviewFromCache(image, token)) {
+      if (token === previewLoadToken) els.retryPreview.disabled = false;
+      return;
+    }
+    if (token === previewLoadToken) prepareStreamPreview(image, token);
+    return;
+  }
   if (image.youtubeId) {
     // A detached src can leave its last decoded frame visible until load().
     media.hidden = true;
@@ -3388,6 +3543,7 @@ async function loadPreviewWithFallback(image, options = {}) {
     media.hidden = false;
     els.previewError.hidden = true;
     if (isVideo) void media.play().catch(() => {});
+    updatePreviewZoom();
     if (!usingCachedPreview) void requestImageCache(image);
   };
   if (candidates.length) startMedia(candidates[candidateIndex++]);
@@ -3399,7 +3555,9 @@ function openPreview(image) {
 }
 
 function closePreview() {
+  globalThis.CollectorWorkflows?.stopQuality();
   previewLoadToken += 1;
+  stopStreamPreview();
   releasePreviewObjectUrl();
   els.previewModal.hidden = true;
   syncModalPresentation();
@@ -3415,12 +3573,13 @@ function closePreview() {
   if (els.previewAnimatedBadge) els.previewAnimatedBadge.hidden = true;
   els.previewError.hidden = true;
   if (els.previewErrorDetail) els.previewErrorDetail.textContent = '';
+  const lastUrl = state.preview?.url;
+  document.querySelector('.wb-preview-details').open = false;
   state.preview = null;
   state.previewList = [];
   state.previewIndex = -1;
   renderPreviewNavigation();
-  const resource = [...document.querySelectorAll('.wb-resource-card')].find((node) => node.dataset.resourceUrl === previewReturnResource);
-  restoreInteractionFocus(previewReturnFocus, resource?.querySelector('.thumbnail-wrap'));
+  restorePreviewPosition(lastUrl);
   previewReturnFocus = null; previewReturnResource = null;
 }
 
@@ -3441,8 +3600,22 @@ function changePreviewZoom(delta) {
 function updatePreviewZoom() {
   if (!state.preview) return;
   const media = previewMedia(state.preview);
-  media.style.transform = `scale(${state.previewZoom})`;
+  const stage = media.closest('.preview-stage');
+  const width = media.naturalWidth || media.videoWidth;
+  const height = media.naturalHeight || media.videoHeight;
+  if (state.previewZoom === 1 || !width || !height) {
+    media.style.removeProperty('width');
+    media.style.removeProperty('height');
+    media.classList.remove('zoomed');
+  } else {
+    // Size the scrollable box itself so the top and left edges stay reachable.
+    const scale = Math.min(stage.clientWidth / width, stage.clientHeight / height, 1) * state.previewZoom;
+    media.style.width = width * scale + 'px';
+    media.style.height = height * scale + 'px';
+    media.classList.add('zoomed');
+  }
   els.zoomValue.textContent = `${Math.round(state.previewZoom * 100)}%`;
+  els.zoomReset.setAttribute('aria-label', els.zoomValue.textContent + ' · ' + t('reset'));
 }
 
 async function copyPreviewUrl() {
@@ -3480,19 +3653,25 @@ function renderHistory(scans, downloads) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'subtle-button'; button.dataset.historyAction = action; button.dataset.scanId = scan.id; button.textContent = label; button.title = label;
       actions.append(button);
     });
-    item.append(icon, copy, actions); els.scanHistory.append(item);
+    const more = document.createElement('details');
+    more.className = 'history-options';
+    const summary = document.createElement('summary');
+    summary.textContent = WorkbenchUI.label(state.language, 'historyActions');
+    more.append(summary, actions);
+    item.append(icon, copy, more); els.scanHistory.append(item);
   });
   downloads.forEach((download) => {
     downloadDate = appendHistoryDate(els.downloadHistory, download.createdAt, downloadDate);
     const item = document.createElement('div'); item.className = 'history-item';
     const icon = document.createElement('span'); icon.className = 'history-item-icon'; icon.replaceChildren(WorkbenchUI.icon('tasks'));
     const copy = document.createElement('div'); copy.className = 'history-item-copy';
-    const title = document.createElement('strong'); title.textContent = download.kind === 'zip' ? t('downloadZip') : t('imageDownload');
+    const title = document.createElement('strong'); title.textContent = downloadTitle(download);
     const status = download.status === 'cancelled' ? t('cancelled') : download.status === 'failed' ? t('failed') : download.status === 'partial' ? t('partialFailed', { count: download.failed }) : t('submitted');
     const detail = document.createElement('span'); detail.textContent = `${formatDateTime(download.createdAt)} · ${t('itemCount', { count: download.count })} · ${status}${download.error ? ` · ${download.error}` : ''}`;
     copy.append(title, detail); item.append(icon, copy); els.downloadHistory.append(item);
   });
-  els.historyEmpty.hidden = scans.length !== 0 || downloads.length !== 0;
+  renderRecentPreviews();
+  els.historyEmpty.hidden = scans.length !== 0 || downloads.length !== 0 || !document.querySelector('#recentBlock').hidden;
 }
 
 function formatDateTime(timestamp) {
@@ -3569,6 +3748,14 @@ async function scanOneTab(tab, scanId, quiet, pageIndex, extra = {}) {
         if (response?.ok) youtubeVideos = response.videos;
         else if (!quiet) showToast(response?.error || t('scanFailed'));
       }
+      if (/^https:\/\/(?:[\w-]+\.)*(?:x|twitter)\.com\//i.test(tab.url || '')) {
+        // Reconnect already-open tabs after extension updates. Both scripts are idempotent.
+        const top = { tabId: tab.id };
+        try {
+          await chrome.scripting.executeScript({ target: top, files: ['x-media-core.js', 'x-media-bridge.js'] });
+          await chrome.scripting.executeScript({ target: top, world: 'MAIN', files: ['x-media-core.js', 'x-media-observer.js'] });
+        } catch { /* Fall back to the regular DOM and resource scan. */ }
+      }
       await chrome.scripting.executeScript({ target, files: ['media-core.js'] });
       return chrome.scripting.executeScript({ target, func: collectPageImages, args: [{ limit: state.scanLimit, autoScroll: state.autoScroll && (!quiet || extra.continueScan), language: state.language, fast: !quiet, timeLimitMs: quiet ? 15000 : 5000, scanRules: state.scanRules, siteAdapters: state.siteAdapters, pageUrl: tab.url || '', youtubeVideos, ...extra }] });
     },
@@ -3635,7 +3822,7 @@ async function scanPage(options = {}) {
     const summary = pageSummaryForTabs(tabs);
     els.pageTitle.textContent = summary.title;
     els.pageUrl.textContent = summary.url;
-    setPageIcon(summary.icon);
+    setPageIcon(summary.icon, summary.url);
     const previousScan = !quiet && ImageCollectorDB.findLatestScanForPages
       ? await ImageCollectorDB.findLatestScanForPages(tabs.map((tab) => tab.url))
       : null;
@@ -3697,7 +3884,7 @@ async function scanPage(options = {}) {
     }
     state.duplicateCount = partialScan ? Math.max(state.duplicateCount, duplicateCount) : duplicateCount;
     state.scanStats = { ...state.scanStats, discovered: merged.size, duplicates: state.duplicateCount, skipped: skippedCount, partial: partialScan, reasons: [...reasons] };
-    const discovered = [...merged.values()].map((image, index) => ({ ...image, format: image.format || 'other', id: `${index}-${image.url}`, index }));
+    const discovered = [...merged.values()].map((image, index) => ({ ...image, animated: image.animated ?? state.libraryRecords.get(image.url)?.animated, format: image.format || 'other', id: `${index}-${image.url}`, index }));
     if (samePages) {
       // Drop provisional DOM and network hits once X resolves the actual post.
       const resolved = new Set(discovered.filter(image => image.xPostMedia).map(image => image.tabId));
@@ -3752,7 +3939,7 @@ async function scanPage(options = {}) {
     if (scanId !== state.scanId) return;
     if (samePages && options.continueScan && discovered.length) await ImageCollectorDB.upsertImages(discovered);
     if (!quiet) await persistScanRecord(scanId, { tabs, delta, previousScan, reusableUrls });
-    if (newImageCount > 0) showToast(t('newImagesFound', { count: newImageCount }), { kind: 'success' });
+    if (newImageCount > 0 && (quiet || options.continueScan) && !galleryTrigger && els.previewModal.hidden && els.batchActionModal.hidden) showToast(t('newImagesFound', { count: newImageCount }), { kind: 'success' });
   } catch (error) {
     if (scanId !== state.scanId) return;
     if (!quiet) {
@@ -3873,6 +4060,7 @@ async function loadImageMetadata(scanId, options = {}) {
     if (!image) return;
     image.size = Number(previous.size) || 0;
     image.mime = previous.mime || '';
+    if (previous.animated) image.animated = true;
   });
   state.scanStats.metadataReused = reusableMetadata.size;
   try {
@@ -4140,7 +4328,7 @@ async function collectPageImages(options = {}) {
 
   // 3.7.0：纳入动态图来源。视频文件后缀 + 微博 Live Photo 的
   // video.weibo.com/media/play?livephoto=<编码地址> 中转形式（该地址直接返回 MOV）。
-  const imageLikeUrl = (url) => /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|ico|mp4|m4v|mov|webm|ogv)(?:$|[?#])/i.test(url)
+  const imageLikeUrl = (url) => /\.(?:apng|avif|bmp|gif|jpe?g|png|svg|webp|ico|mp4|m4v|mov|webm|ogv)(?:$|[?#])/i.test(url)
     || /[?&](?:format|fm|image|img|w|width|livephoto|stp)=/i.test(url)
     || isInstagramCdnUrl(url);
 
@@ -4169,16 +4357,19 @@ async function collectPageImages(options = {}) {
       candidateUrls: [...new Set((options.candidateUrls || [url]).map(normalizeUrl).filter(Boolean))].slice(0, 12),
       originalCandidates: [...new Set((options.originalCandidates || [options.original ? url : null]).map(normalizeUrl).filter(Boolean))].slice(0, 12),
       sourceElement: options.sourceElement || '',
+      posterUrl: options.posterUrl || '',
       xPostMedia: Boolean(options.xPostMedia),
       iframe: window.self !== window.top,
       cacheState: 'unknown',
       format: options.format || formatFromUrl(url),
       mime: options.mime || '',
       name: options.name || '',
+      title: options.title || '',
       youtubeId: options.youtubeId || '',
       youtubeItag: options.youtubeItag || 0,
       // 3.7.1：页面侧 performance 嗅探出的媒体记录。用于“视频”分类筛选、
       // 跳过图片尺寸探测，以及把 m3u8/mpd 分流到分片下载链路。
+      ...(options.animated === true ? { animated: true } : {}),
       videoMedia: Boolean(options.videoMedia),
       videoSniffed: Boolean(options.videoSniffed),
       sniffKind: options.sniffKind || '',
@@ -4200,6 +4391,9 @@ async function collectPageImages(options = {}) {
       for (const key of ['adapterIds', 'candidateUrls', 'originalCandidates']) {
         merged[key] = [...new Set([...preferred[key], ...other[key]])].slice(0, key === 'adapterIds' ? 30 : 12);
       }
+      if (!preferred.alt && other.alt) merged.alt = other.alt;
+      if (!preferred.title && other.title) merged.title = other.title;
+      if (other.animated) merged.animated = true;
       Object.assign(existing, preferred, merged);
       return;
     }
@@ -4374,7 +4568,6 @@ async function collectPageImages(options = {}) {
   // 3.7.0：采集动态图本体。微博 Live Photo 之类把“动图”渲染成 <video> 或带
   // videoSrc 的元素，静态 jpg 只是封面；这里把视频/动图地址加入结果，
   // 让它能被单独预览与下载（下载侧按真实 MIME 保存为 .mov/.mp4）。
-  const animatedLabel = options.language === 'en' ? 'Animated image' : '动态图';
   for (const video of document.querySelectorAll('video')) {
     if (expired()) break;
     if (excluded(video) || (includeSelectors.length && !matchesAny(video, includeSelectors))) continue;
@@ -4384,7 +4577,7 @@ async function collectPageImages(options = {}) {
     for (const raw of videoUrls) {
       const url = normalizeUrl(raw);
       if (!url || !imageLikeUrl(url)) continue;
-      add(url, video.videoWidth || rect.width, video.videoHeight || rect.height, 'VIDEO', animatedLabel, { quality: 5500, adapterIds: adapterIdsFor(video), sizeFromElement: true });
+      add(url, video.videoWidth || rect.width, video.videoHeight || rect.height, 'VIDEO', video.getAttribute('title') || video.getAttribute('aria-label') || '', { quality: 5500, videoMedia: true, animated: Boolean(video.getAttribute('data-livephoto')), adapterIds: adapterIdsFor(video), sizeFromElement: true });
     }
   }
   for (const element of document.querySelectorAll('[videoSrc], [data-video-src], [data-video-url], [data-livephoto]')) {
@@ -4397,7 +4590,7 @@ async function collectPageImages(options = {}) {
     }
     if (!raw) continue;
     const rect = element.getBoundingClientRect?.() || { width: 0, height: 0 };
-    add(raw, element.naturalWidth || rect.width, element.naturalHeight || rect.height, 'VIDEO', animatedLabel, { quality: 5500, adapterIds: adapterIdsFor(element), sizeFromElement: true });
+    add(raw, element.naturalWidth || rect.width, element.naturalHeight || rect.height, 'VIDEO', '', { quality: 5500, videoMedia: true, animated: Boolean(element.getAttribute?.('data-livephoto')), adapterIds: adapterIdsFor(element), sizeFromElement: true });
   }
   if (window.self === window.top && !includeSelectors.length && !scanRules.excludeSelectors.length) {
     for (const video of options.youtubeVideos || []) {
@@ -4417,7 +4610,7 @@ async function collectPageImages(options = {}) {
           add(photo.url, photo.width, photo.height, 'IMG', '', { ...photo, quality: 12000, original: true, sizeFromElement: !photo.width || !photo.height });
         }
         for (const video of media.videos) {
-          add(video.url, video.width, video.height, 'VIDEO', animatedLabel, {quality:12000, candidateUrls:video.candidateUrls,
+          add(video.url, video.width, video.height, 'VIDEO', '', {quality:12000, candidateUrls:video.candidateUrls,
             videoMedia:true, videoSniffed:true, sniffKind:'direct',
             sniffPlatform:pageHost.includes('instagram') ? 'instagram' : 'facebook',
             sizeFromElement:!video.width || !video.height});
@@ -4435,7 +4628,8 @@ async function collectPageImages(options = {}) {
       if (expired()) break;
       if (item.pageUrl && new URL(item.pageUrl).pathname !== new URL(location.href).pathname) continue;
       const video = item.type === 'video';
-      add(item.url, item.width, item.height, video ? 'VIDEO' : 'IMG', video ? animatedLabel : '', {
+      add(item.url, item.width, item.height, video ? 'VIDEO' : 'IMG', '', {
+        title: item.title, animated: item.animated, candidateUrls: item.candidateUrls?.length ? item.candidateUrls : [item.url], posterUrl: item.posterUrl,
         quality: 11000, xPostMedia: postMedia.length > 0, original: !video, sizeFromElement: !item.width || !item.height,
         videoMedia: video, videoSniffed: video, sniffKind: video ? item.kind : '', sniffPlatform: video ? 'twitter' : ''
       });
@@ -4459,7 +4653,6 @@ async function collectPageImages(options = {}) {
       || /(^|\.)weibocdn\.com$/.test(host)
     );
     const videoPath = /\/v\/t(?:50|42|40|30|16|20)\/|\/media\/play|\/ext_tw_video\/|\/amplify_video\//i;
-    const perfLabel = options.language === 'en' ? 'Video (network)' : '视频（网络）';
     // A single clip ships as an audio track plus one or more video renditions
     // that share the same path and differ only in the query string. Keeping the
     // audio track produces a card that plays silently over a black frame.
@@ -4502,7 +4695,7 @@ async function collectPageImages(options = {}) {
       perfGroups.set(dedupeKey, { url, score, isManifest, platform });
     }
     for (const { url, isManifest, platform } of perfGroups.values()) {
-      add(url, 0, 0, 'PERF', perfLabel, {
+      add(url, 0, 0, 'PERF', '', {
         quality: 5800,
         sizeFromElement: false,
         videoMedia: true,
@@ -4580,13 +4773,22 @@ async function collectPageImages(options = {}) {
   const unique = new Map();
   let duplicateCount = 0;
   for (const entry of found) {
-    const key = entry.contentKey ? `pixel:${entry.contentKey}` : `url:${entry.url}`;
+    const clip = MediaCore.xClipKey(entry.url);
+    const key = clip || (entry.contentKey ? `pixel:${entry.contentKey}` : `url:${entry.url}`);
     const existing = unique.get(key);
     if (!existing) {
       unique.set(key, entry);
       continue;
     }
     duplicateCount += 1;
+    if (clip) {
+      // Prefer complete MP4s, then master playlists with their audio groups.
+      const rank = item => /\.mp4(?:[?#]|$)/i.test(item.url) ? 2 : /\/pl\/[^/]+\.m3u8(?:[?#]|$)/i.test(item.url) ? 1 : 0;
+      if (rank(entry) !== rank(existing)) {
+        if (rank(entry) > rank(existing)) unique.set(key, entry);
+        continue;
+      }
+    }
     const entryScore = entry.quality + (entry.width * entry.height) / 1000000;
     const existingScore = existing.quality + (existing.width * existing.height) / 1000000;
     if (entryScore > existingScore) unique.set(key, entry);
@@ -4669,14 +4871,14 @@ function applyFilters() {
     : state.dimensionFiltered.filter((image) => sourceCategory(image.source) === state.source);
   const formatFiltered = state.format === 'all'
     ? sourceFiltered
-    : sourceFiltered.filter((image) => (state.format === 'video' ? isVideoResult(image) : formatCategory(image.format) === state.format));
+    : sourceFiltered.filter((image) => MediaCore.formatCategory(image) === state.format);
   const query = state.searchQuery.toLowerCase();
   state.filtered = sortImages(formatFiltered.filter((image) => {
     if (state.quickAsset && !globalThis.CollectorWorkflows.matchesQuick(image, state.quickAsset)) return false;
     if (!query) return true;
     let hostname = '';
     try { hostname = new URL(image.url).hostname; } catch { /* Keep URL search available. */ }
-    return [fileName(image.url), image.url, hostname, image.frameUrl, image.alt, image.format, image.source, image.original ? `${t('original')} original` : '']
+    return [fileName(image.url), image.url, hostname, image.frameUrl, mediaTitle(image), image.format, image.source, image.original ? `${t('original')} original` : '']
       .join(' ').toLowerCase().includes(query);
   }));
   chrome.storage.local.set({ filters: {
@@ -4795,7 +4997,7 @@ function sortImages(images) {
 function renderFormatTabs() {
   const counts = { all: state.dimensionFiltered.length, jpeg: 0, png: 0, webp: 0, avif: 0, animated: 0, video: 0, other: 0 };
   state.dimensionFiltered.forEach((image) => {
-    const category = isVideoResult(image) ? 'video' : formatCategory(image.format);
+    const category = MediaCore.formatCategory(image);
     counts[category] = (counts[category] || 0) + 1;
   });
   els.formatTabs.forEach((tab) => {
@@ -4854,14 +5056,6 @@ function matchesAspectRange(image) {
   if (!image.width || !image.height) return false;
   const value = image.width / image.height;
   return value >= state.aspectRange.min && value <= state.aspectRange.max;
-}
-
-// 3.7.0：动态图（GIF / Live Photo / 短视频）归入独立的“动态图”分类，便于单独筛选。
-function formatCategory(format) {
-  if (['jpeg', 'png', 'webp', 'avif'].includes(format)) return format;
-  if (format === 'video' || format === 'm3u8' || format === 'mpd') return 'video';
-  if (['gif', 'mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(format)) return 'animated';
-  return 'other';
 }
 
 function updateRangeLimits() {
@@ -5194,13 +5388,10 @@ function createCard(image) {
   card.setAttribute('aria-label', `${image.width && image.height ? `${image.width} × ${image.height}` : t('unknownSize')} , ${fileName(image.url)}`);
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox'; checkbox.className = 'card-check'; checkbox.checked = state.selected.has(image.id);
-  checkbox.setAttribute('aria-label', t('selectImage', { dimensions: image.width && image.height ? `${image.width}×${image.height}` : t('unknownSize') }));
-  checkbox.addEventListener('change', () => {
-    if (checkbox.checked) state.selected.add(image.id); else state.selected.delete(image.id);
-    render();
-  });
+  checkbox.setAttribute('aria-label', mediaText(image, 'select', { dimensions: image.width && image.height ? `${image.width}×${image.height}` : t('unknownSize') }));
+  checkbox.addEventListener('change', () => setGallerySelection(image, false, checkbox.checked));
   const savedRecord = state.libraryRecords.get(image.url);
-  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `card-favorite${savedRecord?.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = savedRecord?.favorite ? t('removeFavorite') : t('favoriteImage'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', savedRecord?.favorite ? 'true' : 'false');
+  const favorite = document.createElement('button'); favorite.type = 'button'; favorite.className = `card-favorite${savedRecord?.favorite ? ' active' : ''}`; favorite.replaceChildren(WorkbenchUI.icon('star')); favorite.title = savedRecord?.favorite ? t('removeFavorite') : mediaText(image, 'favorite'); favorite.setAttribute('aria-label', favorite.title); favorite.setAttribute('aria-pressed', savedRecord?.favorite ? 'true' : 'false');
   favorite.addEventListener('click', (event) => { event.stopPropagation(); toggleFavorite(image); });
   const wrap = document.createElement('div'); wrap.className = 'thumbnail-wrap';
   markAnimatedThumbnail(wrap, image);
@@ -5218,7 +5409,7 @@ function createCard(image) {
   sizeRow.append(size, format);
   meta.append(sizeRow, info, name);
   globalThis.CollectorWorkflows?.decorate(meta, image);
-  const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = t('downloadImage'); single.setAttribute('aria-label', t('downloadImage')); single.replaceChildren(WorkbenchUI.icon('tasks'));
+  const single = document.createElement('button'); single.type = 'button'; single.className = 'single-download'; single.title = mediaText(image, 'download'); single.setAttribute('aria-label', single.title); single.replaceChildren(WorkbenchUI.icon('tasks'));
   single.addEventListener('click', (event) => { event.stopPropagation(); downloadImages([image], false); });
   card.append(checkbox, favorite, wrap, meta, single);
   decorateResourceCard(card, image, false);
@@ -5227,20 +5418,24 @@ function createCard(image) {
 
 function selectedImages() { return state.images.filter((image) => state.selected.has(image.id)); }
 function selectedLibraryImages() { return [...state.librarySelected].map((url) => state.libraryRecords.get(url)).filter(Boolean); }
-function formatLabel(format) { return format === 'other' ? t('other') : (format || 'other').toUpperCase(); }
+function formatLabel(format) {
+  if (format === 'video') return t('formatVideo');
+  if (format === 'animated' || format === 'other') return t(format);
+  return (format || 'other').toUpperCase();
+}
 
 async function downloadImages(images, asZip, overrides = null) {
-  const settings = MediaCore.downloadOptions(overrides || { ...state.outputPreferences, saveAs: state.saveAs, zipLayout: state.zipLayout, conflictAction: state.conflictAction, filenameTemplate: state.filenameTemplate, dateFolder: state.dateFolder, language: state.language });
+  const settings = activeDownloadOptions(overrides);
   if (!images.length) return;
   // 3.7.1：嗅探到的流媒体（m3u8/mpd）不能当普通文件下载，否则只会得到清单文本。
   // 先按分片合并链路处理这些项，其余（含直链视频）继续走原有图片/文件下载流程。
-  const streamVideos = images.filter((image) => image.videoSniffed && image.sniffKind === 'manifest');
+  const streamVideos = images.filter(MediaCore.isStreamManifest);
   if (streamVideos.length) {
     for (const image of streamVideos) {
-      await downloadSniffedVideo({ ...image, platform: image.sniffPlatform || image.platform, kind: image.sniffKind }, settings);
+      await downloadSniffedVideo({ ...image, platform: image.sniffPlatform || image.platform, kind: 'manifest', sniffKind: 'manifest' }, settings);
     }
     images = images.filter((image) => !streamVideos.includes(image));
-    if (!images.length) { showToast(t('sniffDownloadStarted'), { kind: 'success' }); return; }
+    if (!images.length) return;
   }
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   state.downloadJobId = jobId;
@@ -5322,7 +5517,14 @@ function formatDuration(seconds) {
   return minutes + 'm ' + String(rest).padStart(2, '0') + 's';
 }
 
+let completedProgressTimer;
 function updateDownloadProgress(progress) {
+  clearTimeout(completedProgressTimer);
+  if (progress.phase === 'complete' && !progress.failed) {
+    completedProgressTimer = setTimeout(() => {
+      if (!state.retryImages.length) els.downloadProgress.hidden = true;
+    }, 3000);
+  }
   updateDownloadMetrics(progress);
   els.downloadProgress.hidden = false;
   els.downloadProgress.dataset.phase = progress.phase || 'running';
@@ -5380,9 +5582,9 @@ const TRANSLATIONS = {
     libraryExported: '素材库数据已导出', libraryExportFailed: '素材库导出失败', libraryImported: '素材库数据已导入', libraryImportFailed: '导入失败，请选择有效的 JSON 文件', taskActionFailed: '任务操作失败', noFailedTasks: '没有可重试的失败任务',
     filterPresetPrompt: '请输入筛选预设名称', selectionPresetPrompt: '请输入选择预设名称', newCollectionPrompt: '请输入集合名称', presetSaved: '预设已保存', presetDeleted: '预设已删除', selectBeforeSave: '请先选择图片', selectBeforeAction: '请先选择素材', bulkFavoriteDone: '已批量收藏', bulkTagPrompt: '请输入要添加的标签', bulkTagDone: '标签已批量添加', bulkCollectionPrompt: '请输入集合序号', createCollectionFirst: '请先创建集合', bulkCollectionDone: '已批量归档', bulkDeleteConfirm: '确定删除选中的素材吗？', bulkDeleteDone: '素材已删除', bulkActionFailed: '批量操作失败', clearLibraryConfirm: '确定清空整个素材库吗？此操作不可撤销。', libraryCleared: '素材库已清空', clearLibraryFailed: '素材库清理失败', resetSettingsConfirm: '确定重置所有扩展设置吗？', settingsReset: '设置已重置',
     sizeFilterTitle: '按尺寸筛选', unlimited: '不限', imageCount: '{count} 张图片', itemCount: '{count} 项', selectedCount: '已选 {count}', selectedSummary: '已选 {count} / 共 {total}', duplicates: '去重 {count}', all: '全部', other: '其它', switchLanguage: '切换语言', rescan: '重新扫描', viewSwitcher: '视图切换', filterSection: '图片筛选', searchImages: '搜索图片', sortImages: '图片排序方式', saveHelp: 'ZIP 下载或单张下载时会打开 Chrome 的保存对话框', libraryScope: '素材库筛选范围', collectionFilter: '按集合筛选', waitingTask: '等待任务开始', scanLimit: '扫描上限', maxImages: '最大扫描图片数量', imageOptions: ['200 张', '500 张', '1000 张', '不限'], autoScroll: '自动滚动加载懒加载图片',
-    widthMin: '最小宽度', widthMax: '最大宽度', heightMin: '最小高度', heightMax: '最大高度', minimum: '最小', maximum: '最大', formatFilter: '按图片格式筛选', saveLocationHint: 'ZIP 下载或单张下载时会打开 Chrome 的保存对话框', filenameTemplateHint: '支持 {name}、{filename}、{domain}、{format}、{width}、{height}、{date}',
+    widthMin: '最小宽度', widthMax: '最大宽度', heightMin: '最小高度', heightMax: '最大高度', minimum: '最小', maximum: '最大', formatFilter: '按图片格式筛选', saveLocationHint: 'ZIP 下载或单张下载时会打开 Chrome 的保存对话框', namingMode: '文件命名', smartNaming: '智能命名', originalNaming: '保留原名', customNaming: '自定义模板', filenameTemplateHint: '支持 {site}、{title}、{resolution}、{id}、{name}、{filename}、{domain}、{format}、{width}、{height}、{date}',
     failureHintLogin: '请在来源页登录后重试。', failureHintAccess: '访问受限，请检查来源页权限。', failureHintExpired: '链接已失效或资源已移除，请刷新来源。', failureHintRate: '请求过多，请稍后重试。', failureHintNetwork: '网络异常，请检查连接后重试。', currentPage: '当前页面', readingPage: '正在读取当前页面', discoveringImages: '正在发现图片', readingDimensions: '正在探测图片尺寸', scanningStatus: '扫描中', updating: '更新中', newImagesFound: '发现 {count} 张新图片', scanFailed: '扫描失败', scanFailedPrefix: '扫描失败：', scanTimeout: '扫描超时，请重试', metadataTimeout: '尺寸探测超时，已保留已发现的图片', pageAccessError: '当前页面不允许扩展访问，请切换到普通网页后重试。', noActiveTab: '无法获取当前标签页。', unnamedPage: '未命名页面', unknownTime: '时间未知', webImage: '网页图片', previewUnavailable: '预览不可用', selectImage: '选择 {dimensions} 图片', selectNamedImage: '选择 {name}', favorite: '收藏', favoriteImage: '收藏图片', removeFavorite: '取消收藏', downloadImage: '下载图片', removeTag: '移除标签 {tag}', chooseCollection: '选择集合', addTag: '添加标签', favoriteAdded: '已加入收藏', favoriteRemoved: '已取消收藏', favoriteFailed: '收藏操作失败', tagUpdated: '标签已更新', tagSaveFailed: '标签保存失败',
-    downloadZip: '下载 ZIP', submitted: '已提交', partialFailed: '部分失败 {count}', clearHistoryConfirm: '确定清空所有扫描和下载历史吗？', historyCleared: '历史记录已清空', historyClearFailed: '历史记录清理失败', taskCancelled: '任务已取消', cancelling: '正在取消任务…', downloadCancelled: '下载任务已取消', downloadFailed: '下载失败', downloadFailedRetry: '下载失败，请重试', prepareZip: '准备生成 ZIP…', prepareImages: '准备下载图片…', processedWithFailures: '已处理 {count} 张，失败 {failed}', downloadStartedWithFailures: '已开始下载，{count} 张图片失败，可点击重试', zipStarted: 'ZIP 已开始下载', downloadStarted: '下载已开始', compressing: '正在压缩', taskFailed: '任务失败', taskComplete: '任务完成', downloadProgress: '下载进度', processedProgress: '已处理 {completed}/{total}', noImagesToExport: '当前没有可导出的图片', exportStarted: '{type} 清单已开始下载', exportFailed: '清单导出失败', taskCenter: '下载任务中心', retryFailed: '重试失败任务', retryFailedItems: '重试失败项', taskEmpty: '暂时没有下载任务', taskEmptyHint: '发起图片或 ZIP 下载后，任务会显示在这里。', settingsTitle: '设置与存储', clearLibrary: '清空素材库', resetSettings: '重置设置', myFavorites: '我的收藏', bulkFavorite: '批量收藏', bulkTag: '添加标签', bulkCollection: '归档到集合', bulkDelete: '删除', closePreview: '关闭预览'
+    downloadZip: '下载 ZIP', submitted: '已提交', partialFailed: '部分失败 {count}', clearHistoryConfirm: '确定清空所有扫描和下载历史吗？', historyCleared: '历史记录已清空', historyClearFailed: '历史记录清理失败', taskCancelled: '任务已取消', cancelling: '正在取消任务…', downloadCancelled: '下载任务已取消', downloadFailed: '下载失败', downloadFailedRetry: '下载失败，请重试', prepareZip: '准备生成 ZIP…', prepareImages: '正在准备下载…', processedWithFailures: '已处理 {count} 张，失败 {failed}', downloadStartedWithFailures: '已开始下载，{count} 张图片失败，可点击重试', zipStarted: 'ZIP 已开始下载', downloadStarted: '下载已开始', compressing: '正在压缩', taskFailed: '任务失败', taskComplete: '任务完成', downloadProgress: '下载进度', processedProgress: '已处理 {completed}/{total}', noImagesToExport: '当前没有可导出的图片', exportStarted: '{type} 清单已开始下载', exportFailed: '清单导出失败', taskCenter: '下载任务中心', retryFailed: '重试失败任务', retryFailedItems: '重试失败项', taskEmpty: '暂时没有下载任务', taskEmptyHint: '发起图片或 ZIP 下载后，任务会显示在这里。', settingsTitle: '设置与存储', clearLibrary: '清空素材库', resetSettings: '重置设置', myFavorites: '我的收藏', bulkFavorite: '批量收藏', bulkTag: '添加标签', bulkCollection: '归档到集合', bulkDelete: '删除', closePreview: '关闭预览'
   },
   en: {
     page: 'Current', library: 'Library', history: 'History', tasks: 'Tasks', filterPreset: 'Filter preset', selectionPreset: 'Selection preset', clear: 'Clear', width: 'Width', height: 'Height', format: 'Format', formatHint: 'Filter by file type', animated: 'Animated', originalOnly: 'Original candidates only', originalHint: 'Prefer high-resolution addresses from the page', aspectRatio: 'Aspect ratio', allRatios: 'All ratios', landscape: 'Landscape', portrait: 'Portrait', square: 'Square', selectAll: 'Select all results', sort: 'Sort', pageOrder: 'Page order', widthDesc: 'Width: largest first', heightDesc: 'Height: largest first', areaDesc: 'Area: largest first', nameAsc: 'Filename: A–Z', searchPage: 'Search filename, hostname or URL', noResults: 'No matching images', noResultsHint: 'Try widening the size range or scan the page again.', emptyNoImages: 'No images found on this page', emptyNoImagesHint: 'Open a page with images, or rescan to try again.', emptyFiltered: 'All images are filtered out', emptyFilteredHint: 'Widen the size, file-size or format filters to see results.', scanFailedEmpty: 'Scan did not complete', scanFailedEmptyHint: 'This page may be restricted. Try a regular webpage.', emptyClearFilters: 'Clear filters', scanning: 'Scanning current page…', initializing: 'Preparing the collector, please wait…', initInterrupted: 'Still preparing, please try again in a moment', shortcutHint: 'Shortcuts: {modifier}+A select all · I invert · / search · R rescan', libraryExactLabel: 'Exact values', libraryExportLabel: 'Export', libraryCleanupLabel: 'Clean up', saveLocation: 'Ask where to save downloads', downloadSupport: 'Files and ZIP supported', zipLayout: 'ZIP folders', noGrouping: 'No folders', bySite: 'By site', byFormat: 'By format', bySiteFormat: 'By site / format', filenameTemplate: 'Filename template', dateFolder: 'Create date folder', json: 'Export JSON', csv: 'Export CSV', downloadSelected: 'Download selected', zip: 'Download ZIP', zipNote: 'Selected images will be combined into one ZIP archive.', downloadAll: 'images · download all', downloadAllHint: 'Download all filtered results without selecting', downloadAdvanced: 'Advanced settings & batch actions', onboardingTitle: 'Three steps to start', onboardingSteps: '① Scan the current page ② Pick the images you need ③ Download files or a ZIP', onboardingDismiss: 'Got it',
@@ -5395,9 +5597,9 @@ const TRANSLATIONS = {
     libraryExported: 'Library data exported', libraryExportFailed: 'Library export failed', libraryImported: 'Library data imported', libraryImportFailed: 'Import failed; choose a valid JSON file', taskActionFailed: 'Task action failed', noFailedTasks: 'No failed tasks to retry',
     filterPresetPrompt: 'Filter preset name', selectionPresetPrompt: 'Selection preset name', newCollectionPrompt: 'Collection name', presetSaved: 'Preset saved', presetDeleted: 'Preset deleted', selectBeforeSave: 'Select images first', selectBeforeAction: 'Select images first', bulkFavoriteDone: 'Images favorited', bulkTagPrompt: 'Tag to add', bulkTagDone: 'Tags added', bulkCollectionPrompt: 'Collection number', createCollectionFirst: 'Create a collection first', bulkCollectionDone: 'Images archived', bulkDeleteConfirm: 'Delete the selected images? This cannot be undone.', bulkDeleteDone: 'Images deleted', bulkActionFailed: 'Bulk action failed', clearLibraryConfirm: 'Clear the entire library? This cannot be undone.', libraryCleared: 'Library cleared', clearLibraryFailed: 'Could not clear library', resetSettingsConfirm: 'Reset all extension settings?', settingsReset: 'Settings reset',
     sizeFilterTitle: 'Filter by size', unlimited: 'Any', imageCount: '{count} image(s)', itemCount: '{count} item(s)', selectedCount: 'Selected {count}', selectedSummary: 'Selected {count} / {total}', duplicates: '{count} duplicates removed', all: 'All', other: 'Other', switchLanguage: 'Switch language', rescan: 'Rescan', viewSwitcher: 'View switcher', filterSection: 'Image filters', searchImages: 'Search images', sortImages: 'Image sort', saveHelp: 'Chrome opens a save dialog for ZIP or single-image downloads', libraryScope: 'Library scope', collectionFilter: 'Filter by collection', waitingTask: 'Waiting for task', scanLimit: 'Scan limit', maxImages: 'Maximum image count', imageOptions: ['200 images', '500 images', '1000 images', 'Unlimited'], autoScroll: 'Auto-scroll for lazy images',
-    widthMin: 'Minimum width', widthMax: 'Maximum width', heightMin: 'Minimum height', heightMax: 'Maximum height', minimum: 'Min', maximum: 'Max', formatFilter: 'Filter by image format', saveLocationHint: 'Chrome opens a save dialog for ZIP or single-image downloads', filenameTemplateHint: 'Supports {name}, {filename}, {domain}, {format}, {width}, {height}, and {date}',
+    widthMin: 'Minimum width', widthMax: 'Maximum width', heightMin: 'Minimum height', heightMax: 'Maximum height', minimum: 'Min', maximum: 'Max', formatFilter: 'Filter by image format', saveLocationHint: 'Chrome opens a save dialog for ZIP or single-image downloads', namingMode: 'File naming', smartNaming: 'Smart naming', originalNaming: 'Original name', customNaming: 'Custom template', filenameTemplateHint: 'Supports {site}, {title}, {resolution}, {id}, {name}, {filename}, {domain}, {format}, {width}, {height}, and {date}',
     failureHintLogin: 'Sign in on the source page and retry.', failureHintAccess: 'Access restricted. Check permissions on the source page.', failureHintExpired: 'Link expired or removed. Refresh its source.', failureHintRate: 'Too many requests. Retry later.', failureHintNetwork: 'Check your connection and retry.', currentPage: 'Current page', readingPage: 'Reading current page', discoveringImages: 'Finding images', readingDimensions: 'Checking image dimensions', scanningStatus: 'Scanning', updating: 'Updating', newImagesFound: '{count} new image(s) found', scanFailed: 'Scan failed', scanFailedPrefix: 'Scan failed: ', scanTimeout: 'Scan timed out; try again', metadataTimeout: 'Dimension check timed out; discovered images were kept', pageAccessError: 'The extension cannot access this page. Switch to a regular webpage and try again.', noActiveTab: 'Could not get the active tab.', unnamedPage: 'Untitled page', unknownTime: 'Unknown time', webImage: 'Web image', previewUnavailable: 'Preview unavailable', selectImage: 'Select {dimensions} image', selectNamedImage: 'Select {name}', favorite: 'Favorite', favoriteImage: 'Favorite image', removeFavorite: 'Remove favorite', downloadImage: 'Download image', removeTag: 'Remove tag {tag}', chooseCollection: 'Choose collection', addTag: 'Add tag', favoriteAdded: 'Added to favorites', favoriteRemoved: 'Removed from favorites', favoriteFailed: 'Favorite action failed', tagUpdated: 'Tag updated', tagSaveFailed: 'Could not save tag',
-    downloadZip: 'Download ZIP', submitted: 'Submitted', partialFailed: 'Partial failure: {count}', clearHistoryConfirm: 'Clear all scan and download history?', historyCleared: 'History cleared', historyClearFailed: 'Could not clear history', taskCancelled: 'Task cancelled', cancelling: 'Cancelling…', downloadCancelled: 'Download task cancelled', downloadFailed: 'Download failed', downloadFailedRetry: 'Download failed; try again', prepareZip: 'Preparing ZIP…', prepareImages: 'Preparing image download…', processedWithFailures: 'Processed {count}; {failed} failed', downloadStartedWithFailures: 'Download started; {count} image(s) failed. You can retry them.', zipStarted: 'ZIP download started', downloadStarted: 'Download started', compressing: 'Compressing', taskFailed: 'Task failed', taskComplete: 'Task complete', downloadProgress: 'Download progress', processedProgress: 'Processed {completed}/{total}', noImagesToExport: 'There are no images to export', exportStarted: '{type} list download started', exportFailed: 'List export failed', taskCenter: 'Download task center', retryFailed: 'Retry failed tasks', retryFailedItems: 'Retry failed items', taskEmpty: 'No download tasks yet', taskEmptyHint: 'Start an image or ZIP download to see it here.', settingsTitle: 'Settings & storage', clearLibrary: 'Clear library', resetSettings: 'Reset settings', myFavorites: 'Favorites', bulkFavorite: 'Favorite', bulkTag: 'Add tag', bulkCollection: 'Archive', bulkDelete: 'Delete', closePreview: 'Close preview'
+    downloadZip: 'Download ZIP', submitted: 'Submitted', partialFailed: 'Partial failure: {count}', clearHistoryConfirm: 'Clear all scan and download history?', historyCleared: 'History cleared', historyClearFailed: 'Could not clear history', taskCancelled: 'Task cancelled', cancelling: 'Cancelling…', downloadCancelled: 'Download task cancelled', downloadFailed: 'Download failed', downloadFailedRetry: 'Download failed; try again', prepareZip: 'Preparing ZIP…', prepareImages: 'Preparing download…', processedWithFailures: 'Processed {count}; {failed} failed', downloadStartedWithFailures: 'Download started; {count} image(s) failed. You can retry them.', zipStarted: 'ZIP download started', downloadStarted: 'Download started', compressing: 'Compressing', taskFailed: 'Task failed', taskComplete: 'Task complete', downloadProgress: 'Download progress', processedProgress: 'Processed {completed}/{total}', noImagesToExport: 'There are no images to export', exportStarted: '{type} list download started', exportFailed: 'List export failed', taskCenter: 'Download task center', retryFailed: 'Retry failed tasks', retryFailedItems: 'Retry failed items', taskEmpty: 'No download tasks yet', taskEmptyHint: 'Start an image or ZIP download to see it here.', settingsTitle: 'Settings & storage', clearLibrary: 'Clear library', resetSettings: 'Reset settings', myFavorites: 'Favorites', bulkFavorite: 'Favorite', bulkTag: 'Add tag', bulkCollection: 'Archive', bulkDelete: 'Delete', closePreview: 'Close preview'
   }
 };
 
@@ -5421,6 +5623,8 @@ Object.assign(TRANSLATIONS.en, {
 });
 Object.assign(TRANSLATIONS.zh, {
   previousImage: '上一张', nextImage: '下一张', previewPosition: '{current} / {total}', copyFilteredUrls: '复制当前结果 URL', noUrlsToCopy: '没有可复制的图片地址', urlsCopied: '已复制 {count} 个图片地址',
+  imageType: '图片', downloadVideo: '下载视频', downloadAnimated: '下载动态图', favoriteVideo: '收藏视频', favoriteAnimated: '收藏动态图',
+  selectVideo: '选择 {dimensions} 视频', selectAnimated: '选择 {dimensions} 动态图', videoDownload: '视频下载', animatedDownload: '动态图下载', mixedDownload: '混合下载',
   formatVideo: '视频', videoOnlyHint: '只看视频', videoThumbnailHint: '视频无法生成静态缩略图，点击可预览或下载',
   videoSniff: '视频嗅探', videoSniffHint: '被动监听当前标签页发出的视频请求，不拦截或修改网络流量',
   videoSniffEnabled: '嗅探已开启', videoSniffDisabled: '嗅探已关闭', enableVideoSniff: '开启嗅探', disableVideoSniff: '关闭嗅探',
@@ -5434,6 +5638,8 @@ Object.assign(TRANSLATIONS.zh, {
 });
 Object.assign(TRANSLATIONS.en, {
   previousImage: 'Previous image', nextImage: 'Next image', previewPosition: '{current} / {total}', copyFilteredUrls: 'Copy result URLs', noUrlsToCopy: 'There are no image URLs to copy', urlsCopied: 'Copied {count} image URL(s)',
+  imageType: 'Image', downloadVideo: 'Download video', downloadAnimated: 'Download animated image', favoriteVideo: 'Favorite video', favoriteAnimated: 'Favorite animated image',
+  selectVideo: 'Select {dimensions} video', selectAnimated: 'Select {dimensions} animated image', videoDownload: 'Video download', animatedDownload: 'Animated image download', mixedDownload: 'Mixed download',
   formatVideo: 'Video', videoOnlyHint: 'Show videos only', videoThumbnailHint: 'Videos have no static thumbnail; click to preview or download',
   videoSniff: 'Video sniffing', videoSniffHint: 'Passively observe video requests from the current tab; no traffic is blocked or modified',
   videoSniffEnabled: 'Sniffing on', videoSniffDisabled: 'Sniffing off', enableVideoSniff: 'Enable sniffing', disableVideoSniff: 'Disable sniffing',
@@ -5571,7 +5777,7 @@ Object.assign(TRANSLATIONS.zh, {
   ariaMinSize: '最小文件大小 KB', ariaMaxSize: '最大文件大小 KB', ariaAspectFilter: '按宽高比筛选',
   ariaLibraryScope: '素材库筛选范围', ariaDedupeFilter: '去重筛选', ariaKeepStrategy: '保留策略',
   ariaPreviewCollection: '修改集合',
-  previewCopyAll: '复制所有地址', previewOpenSource: '打开来源页面', previewDownload: '下载图片', previewEditTags: '编辑标签', ariaMinAspect: '最小宽高比', ariaMaxAspect: '最大宽高比', ariaSourceFilter: '按图片来源筛选', ariaZipLayout: 'ZIP 文件夹分组方式', ariaConflictAction: '文件冲突处理方式', ariaSmartCollectionFilter: '智能集合筛选', ariaLibrarySearch: '搜索素材库', ariaSmartCollectionManager: '智能集合管理', ariaLibraryFormat: '按格式筛选', ariaLibraryMinWidth: '素材库最小宽度', ariaLibraryMaxWidth: '素材库最大宽度', ariaLibraryMinHeight: '素材库最小高度', ariaLibraryMaxHeight: '素材库最大高度', ariaLibraryMinSize: '素材库最小文件大小 KB', ariaLibraryMaxSize: '素材库最大文件大小 KB', ariaLibrarySort: '素材库排序', ariaSizeDistribution: '文件大小数量分布', ariaLibraryMinAspect: '素材库最小宽高比', ariaLibraryMaxAspect: '素材库最大宽高比', ariaAspectDistribution: '宽高比数量分布', ariaHistory: '扫描和下载历史', ariaSettings: '扩展设置', ariaScanRules: '扫描规则', ariaSiteAdapters: '站点适配规则', ariaSyncSettings: '设置同步', ariaImageDetails: '图片详情', similarThresholdLabel: '相似阈值', cleanupInvalidAction: '清理无效', cleanupUnfavoritedAction: '清理未收藏', cleanupDuplicatesAction: '清理重复', dataOperationFailed: '本地数据操作失败，详情见扩展控制台', cacheWriteFailedQuota: '本地缓存已满，无法保存图片副本', cacheWriteFailedTooLarge: '图片超过单张缓存上限，未保存副本', cacheWriteFailedGeneric: '缓存写入失败 {count} 次'
+  previewCopyAll: '复制所有地址', previewOpenSource: '打开来源页面', previewEditTags: '编辑标签', ariaMinAspect: '最小宽高比', ariaMaxAspect: '最大宽高比', ariaSourceFilter: '按图片来源筛选', ariaZipLayout: 'ZIP 文件夹分组方式', ariaConflictAction: '文件冲突处理方式', ariaSmartCollectionFilter: '智能集合筛选', ariaLibrarySearch: '搜索素材库', ariaSmartCollectionManager: '智能集合管理', ariaLibraryFormat: '按格式筛选', ariaLibraryMinWidth: '素材库最小宽度', ariaLibraryMaxWidth: '素材库最大宽度', ariaLibraryMinHeight: '素材库最小高度', ariaLibraryMaxHeight: '素材库最大高度', ariaLibraryMinSize: '素材库最小文件大小 KB', ariaLibraryMaxSize: '素材库最大文件大小 KB', ariaLibrarySort: '素材库排序', ariaSizeDistribution: '文件大小数量分布', ariaLibraryMinAspect: '素材库最小宽高比', ariaLibraryMaxAspect: '素材库最大宽高比', ariaAspectDistribution: '宽高比数量分布', ariaHistory: '扫描和下载历史', ariaSettings: '扩展设置', ariaScanRules: '扫描规则', ariaSiteAdapters: '站点适配规则', ariaSyncSettings: '设置同步', ariaImageDetails: '图片详情', similarThresholdLabel: '相似阈值', cleanupInvalidAction: '清理无效', cleanupUnfavoritedAction: '清理未收藏', cleanupDuplicatesAction: '清理重复', dataOperationFailed: '本地数据操作失败，详情见扩展控制台', cacheWriteFailedQuota: '本地缓存已满，无法保存图片副本', cacheWriteFailedTooLarge: '图片超过单张缓存上限，未保存副本', cacheWriteFailedGeneric: '缓存写入失败 {count} 次'
 });
 Object.assign(TRANSLATIONS.en, {
   invalidReasonAllCandidatesFailed: 'None of the candidate addresses could be loaded',
@@ -5605,7 +5811,7 @@ Object.assign(TRANSLATIONS.en, {
   ariaMinSize: 'Minimum file size in KB', ariaMaxSize: 'Maximum file size in KB', ariaAspectFilter: 'Filter by aspect ratio',
   ariaLibraryScope: 'Library filter scope', ariaDedupeFilter: 'Duplicate filter', ariaKeepStrategy: 'Keep strategy',
   ariaPreviewCollection: 'Change collection',
-  previewCopyAll: 'Copy all addresses', previewOpenSource: 'Open source page', previewDownload: 'Download image', previewEditTags: 'Edit tags', ariaMinAspect: 'Minimum aspect ratio', ariaMaxAspect: 'Maximum aspect ratio', ariaSourceFilter: 'Filter by discovery source', ariaZipLayout: 'ZIP folder grouping', ariaConflictAction: 'File conflict handling', ariaSmartCollectionFilter: 'Smart collection filter', ariaLibrarySearch: 'Search the library', ariaSmartCollectionManager: 'Smart collection management', ariaLibraryFormat: 'Filter by format', ariaLibraryMinWidth: 'Library minimum width', ariaLibraryMaxWidth: 'Library maximum width', ariaLibraryMinHeight: 'Library minimum height', ariaLibraryMaxHeight: 'Library maximum height', ariaLibraryMinSize: 'Library minimum file size in KB', ariaLibraryMaxSize: 'Library maximum file size in KB', ariaLibrarySort: 'Library sort', ariaSizeDistribution: 'File size distribution', ariaLibraryMinAspect: 'Library minimum aspect ratio', ariaLibraryMaxAspect: 'Library maximum aspect ratio', ariaAspectDistribution: 'Aspect ratio distribution', ariaHistory: 'Scan and download history', ariaSettings: 'Extension settings', ariaScanRules: 'Scan rules', ariaSiteAdapters: 'Site adapter rules', ariaSyncSettings: 'Settings sync', ariaImageDetails: 'Image details', similarThresholdLabel: 'Similarity threshold', cleanupInvalidAction: 'Clear invalid', cleanupUnfavoritedAction: 'Clear non-favorited', cleanupDuplicatesAction: 'Clear duplicates', dataOperationFailed: 'Local data operation failed; see the extension console for details', cacheWriteFailedQuota: 'The local cache is full, so image copies could not be saved', cacheWriteFailedTooLarge: 'The image exceeds the per-item cache limit and was not saved', cacheWriteFailedGeneric: 'Cache writes failed {count} time(s)'
+  previewCopyAll: 'Copy all addresses', previewOpenSource: 'Open source page', previewEditTags: 'Edit tags', ariaMinAspect: 'Minimum aspect ratio', ariaMaxAspect: 'Maximum aspect ratio', ariaSourceFilter: 'Filter by discovery source', ariaZipLayout: 'ZIP folder grouping', ariaConflictAction: 'File conflict handling', ariaSmartCollectionFilter: 'Smart collection filter', ariaLibrarySearch: 'Search the library', ariaSmartCollectionManager: 'Smart collection management', ariaLibraryFormat: 'Filter by format', ariaLibraryMinWidth: 'Library minimum width', ariaLibraryMaxWidth: 'Library maximum width', ariaLibraryMinHeight: 'Library minimum height', ariaLibraryMaxHeight: 'Library maximum height', ariaLibraryMinSize: 'Library minimum file size in KB', ariaLibraryMaxSize: 'Library maximum file size in KB', ariaLibrarySort: 'Library sort', ariaSizeDistribution: 'File size distribution', ariaLibraryMinAspect: 'Library minimum aspect ratio', ariaLibraryMaxAspect: 'Library maximum aspect ratio', ariaAspectDistribution: 'Aspect ratio distribution', ariaHistory: 'Scan and download history', ariaSettings: 'Extension settings', ariaScanRules: 'Scan rules', ariaSiteAdapters: 'Site adapter rules', ariaSyncSettings: 'Settings sync', ariaImageDetails: 'Image details', similarThresholdLabel: 'Similarity threshold', cleanupInvalidAction: 'Clear invalid', cleanupUnfavoritedAction: 'Clear non-favorited', cleanupDuplicatesAction: 'Clear duplicates', dataOperationFailed: 'Local data operation failed; see the extension console for details', cacheWriteFailedQuota: 'The local cache is full, so image copies could not be saved', cacheWriteFailedTooLarge: 'The image exceeds the per-item cache limit and was not saved', cacheWriteFailedGeneric: 'Cache writes failed {count} time(s)'
 });
 
 Object.assign(TRANSLATIONS.zh, { disabledSmartCollection: '{name}（已停用）', bulkDeleteCountConfirm: '确定删除选中的 {count} 项素材吗？其中 {hidden} 项被当前筛选隐藏。', taskPageSummary: '第 {page} 页 · 本页 {count} 项 / 共 {total} 项' });
@@ -5656,7 +5862,7 @@ function applyLanguage() {
   document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-CN';
   setText(els.initGateLabel, t('initializing'));
   setText(els.shortcutHint, t('shortcutHint', { modifier: platformShortcutModifier() }));
-  setText(els.language, state.language === 'en' ? '中' : 'EN');
+  setText(els.language, state.language === 'en' ? '简体中文' : 'English');
   if (els.language) els.language.title = t('switchLanguage');
   if (els.refresh) {
     els.refresh.title = t('rescan');
@@ -5678,7 +5884,7 @@ function applyLanguage() {
   els.sourceTabs.forEach((tab) => tab.closest('.format-tabs')?.setAttribute('aria-label', t('sourceFilter')));
   els.scanLimit?.setAttribute('aria-label', t('maxImages'));
   document.querySelector('.save-option .help')?.setAttribute('title', t('saveHelp'));
-  if (els.filenameTemplate) els.filenameTemplate.title = t('filenameTemplateHint');
+  els.filenameTemplate.title = TRANSLATIONS[state.language].filenameTemplateHint;
   els.libraryScope?.setAttribute('aria-label', t('libraryScope'));
   els.libraryCollection?.setAttribute('aria-label', t('collectionFilter'));
   els.librarySearch?.setAttribute('aria-label', t('librarySearch'));
@@ -5712,7 +5918,7 @@ function applyLanguage() {
   setText(els.saveFilterPreset, t('saveFilter')); setText(els.deleteFilterPreset, t('deletePreset')); setText(els.saveSelectionPreset, t('saveSelection')); setText(els.invertSelection, t('invert'));
   setText(els.newCollection, t('newCollection')); setText(els.exportLibrary, t('exportLibrary')); setText(els.exportLibraryResultsJson, t('exportFilteredJson')); setText(els.exportLibraryResultsCsv, t('exportFilteredCsv')); setText(els.importLibrary, t('importLibrary'));
   setText(els.exportLibraryMarkdown, t('exportLibraryMarkdown')); setText(els.exportLibraryHtml, t('exportLibraryHtml')); setText(els.exportLibraryContactSheet, t('exportLibraryContactSheet'));
-  setText(els.previewTitle, state.preview ? state.preview.name || fileName(previewCandidates(state.preview)[0]) : t('preview')); setText(els.copyImageUrl, t('copyUrl')); setText(els.openImageUrl, t('openUrl')); setText(els.zoomReset, t('reset'));
+  if (!state.preview) setText(els.previewTitle, t('preview')); setText(els.copyImageUrl, t('copyUrl')); setText(els.openImageUrl, t('openUrl')); els.zoomReset.title = t('reset');
   if (els.previewErrorText) els.previewErrorText.textContent = t('previewUnavailable');
   if (els.previewErrorDetail && !els.previewError?.hidden) els.previewErrorDetail.textContent = t('previewFailureHint', { count: state.preview ? previewCandidates(state.preview).length : 0 });
   setText(els.retryPreview, t('previewRetry')); setText(els.openPreviewPage, t('openPreviewPage'));
@@ -5747,6 +5953,9 @@ function applyLanguage() {
   const labelFor = (id) => document.querySelector(`#${id}`)?.closest('label')?.querySelector('span');
   const zipLayoutLabel = labelFor('zipLayout'); if (zipLayoutLabel) zipLayoutLabel.textContent = t('zipLayout');
   const conflictLabel = labelFor('conflictAction'); if (conflictLabel) conflictLabel.textContent = t('conflictAction');
+  labelFor('namingMode').textContent = t('namingMode');
+  ['smartNaming', 'originalNaming', 'customNaming'].forEach((key, index) => { els.namingMode.options[index].textContent = t(key); });
+  document.querySelector('#filenameTemplateHint').textContent = els.filenameTemplate.title;
   const filenameLabel = labelFor('filenameTemplate'); if (filenameLabel) filenameLabel.textContent = t('filenameTemplate');
   const dateFolderLabel = document.querySelector('.date-folder-setting > span'); if (dateFolderLabel) dateFolderLabel.textContent = t('dateFolder');
   setText(document.querySelector('#downloadAdvancedLabel'), t('downloadAdvanced'));
@@ -5819,7 +6028,7 @@ function applyLanguage() {
   const libraryAspectLabel = document.querySelector('.library-visual-filters .mini-range-control:last-child > span'); if (libraryAspectLabel) libraryAspectLabel.textContent = t('aspectRatio');
   const scrollLabel = document.querySelector('.scan-options label:nth-child(2) > span'); if (scrollLabel) scrollLabel.textContent = t('autoScroll');
   const scanOptions = t('imageOptions'); [...(els.scanLimit?.options || [])].forEach((option, index) => { if (scanOptions[index]) option.textContent = scanOptions[index]; });
-  const libraryFormatOptions = [t('libraryFormatAll'), 'JPEG', 'PNG', 'WEBP', 'AVIF', t('animated'), t('libraryFormatOther')]; [...(els.libraryFormat?.options || [])].forEach((option, index) => { if (libraryFormatOptions[index]) option.textContent = libraryFormatOptions[index]; });
+  const libraryFormatOptions = [t('libraryFormatAll'), 'JPEG', 'PNG', 'WEBP', 'AVIF', t('animated'), t('formatVideo'), t('libraryFormatOther')]; [...(els.libraryFormat?.options || [])].forEach((option, index) => { if (libraryFormatOptions[index]) option.textContent = libraryFormatOptions[index]; });
   const librarySortOptions = [t('librarySortUpdated'), t('librarySortWidth'), t('librarySortHeight'), t('librarySortSize')]; [...(els.librarySort?.options || [])].forEach((option, index) => { if (librarySortOptions[index]) option.textContent = librarySortOptions[index]; });
   // 3.3.1: options, aria-labels, and preview actions that were never localised.
   const libraryScopeOptions = [t('libraryScopeFavorites'), t('libraryScopeAllImages')];
@@ -5842,7 +6051,8 @@ function applyLanguage() {
   setAria('#previewCollectionSelect', 'ariaPreviewCollection');
   setText(els.previewCopyCandidates, t('previewCopyAll'));
   setText(els.previewOpenSource, t('previewOpenSource'));
-  setText(els.previewDownload, t('previewDownload'));
+  if (state.preview) updatePreviewLabels(state.preview);
+  else setText(els.previewDownload, t('downloadImage'));
   setText(els.previewEditTags, t('previewEditTags'));
   // Any static aria-label whose text already exists as a translation value is
   // localised automatically, using both languages so switching back also works.

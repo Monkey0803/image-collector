@@ -36,7 +36,7 @@ function mediaWorker(options = {}) {
         onInstalled: event, onStartup: event, sendMessage: async (message) => { progress.push(message); } },
       storage: { local: storage, session: storage }, tabs: { query: async () => [], onUpdated: event },
       contextMenus: { onClicked: event },
-      downloads: { onChanged: { addListener: (listener) => changed.push(listener) }, search: async ({id}) => browserItems.has(id) ? [browserItems.get(id)] : [], download: async (request) => {
+      downloads: { onDeterminingFilename: options.onDeterminingFilename, onChanged: { addListener: (listener) => changed.push(listener) }, search: async ({id}) => browserItems.has(id) ? [browserItems.get(id)] : [], download: async (request) => {
         downloadRequests.push(request);
         if (!request.url.startsWith('data:')) throw new Error('Expected fetched media bytes');
         const bytes = Buffer.from(request.url.slice(request.url.indexOf(',') + 1), 'base64');

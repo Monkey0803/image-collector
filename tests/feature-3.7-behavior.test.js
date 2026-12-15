@@ -33,10 +33,8 @@ function createHelpers() {
   vm.createContext(context);
   vm.runInContext(between('  const normalizeUrl = (rawUrl) => {', '  // 3.7.0：部分 CDN 用查询参数控制图片尺寸'), context);
   vm.runInContext(between('  const platformOriginalUrl = (rawUrl) => {', '  let skippedCount = 0;'), context);
-  // formatCategory is a top-level function; extract through the next function.
-  vm.runInContext(between('function formatCategory(format) {', 'function updateRangeLimits()'), context);
   vm.runInContext(
-    `this.helpers = { normalizeUrl, platformOriginalUrl, imageLikeUrl, isInstagramCdnUrl, formatCategory };`,
+    `this.helpers = { normalizeUrl, platformOriginalUrl, imageLikeUrl, isInstagramCdnUrl };`,
     context
   );
   return context.helpers;
@@ -134,11 +132,11 @@ test('imageLikeUrl recognises signed Instagram CDN URLs without an extension', (
 
 // ------------------------------------------------------------------ format classification
 
-test('formatCategory routes animated formats to the animated bucket', () => {
-  const { formatCategory } = createHelpers();
-  for (const format of ['gif', 'mp4', 'm4v', 'mov', 'webm', 'ogv']) {
-    assert.equal(formatCategory(format), 'animated', `${format} must be animated`);
-  }
+test('format categories distinguish animations from video containers', () => {
+  const media = require('../media-core');
+  const formatCategory = format => media.formatCategory({ format });
+  for (const format of ['gif', 'apng']) assert.equal(formatCategory(format), 'animated');
+  for (const format of [...media.VIDEO_FORMATS, ...media.STREAM_FORMATS]) assert.equal(formatCategory(format), 'video');
   for (const format of ['jpeg', 'png', 'webp', 'avif']) {
     assert.equal(formatCategory(format), format, `${format} keeps its own bucket`);
   }
@@ -151,9 +149,7 @@ test('formatCategory routes animated formats to the animated bucket', () => {
 function createPreviewHelpers() {
   const context = { URL, MediaCore: require('../media-core.js') };
   vm.createContext(context);
-  // previewCandidates is a top-level function; extract it with its helper block.
-  vm.runInContext(between('function previewCandidates(image, preferDisplay = false) {', '// 动图预览：'), context);
-  vm.runInContext(between('const VIDEO_FORMATS =', 'function previewMedia(image)'), context);
+  vm.runInContext(between('function isAnimatedVideoRecord(image) {', 'const mediaLabels ='), context);
   vm.runInContext(`this.helpers = { isAnimatedVideoRecord };`, context);
   return context.helpers;
 }

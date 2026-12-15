@@ -1,0 +1,9 @@
+{
+  "layouts": 200,
+  "stressLayouts": 180,
+  "dialogs": 4,
+  "themes": [
+    "light",
+    "dark"
+  ]
+}

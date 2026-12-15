@@ -19,6 +19,11 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
   const output = process.env.COLLECTOR_QA_OUTPUT ? path.resolve(process.env.COLLECTOR_QA_OUTPUT) : fs.mkdtempSync(path.join(os.tmpdir(), 'gallery-qa-'));
   fs.mkdirSync(output, { recursive: true });
   const profile = path.join(output, 'profile');
+  const preferences = path.join(profile, 'Default', 'Preferences');
+  fs.mkdirSync(path.dirname(preferences), { recursive: true });
+  const prefs = fs.existsSync(preferences) ? JSON.parse(fs.readFileSync(preferences, 'utf8')) : {};
+  prefs.download = { ...prefs.download, default_directory: path.join(output, 'downloads'), prompt_for_download: false };
+  fs.writeFileSync(preferences, JSON.stringify(prefs));
   const errors = [];
   const pendingResponses = new Map();
   const controls = { allowProtected: false, protectedReferers: [], linkFail: true, staticPng: null, hasPending: (key) => pendingResponses.has(key), finishSlow: (key) => { const finish = pendingResponses.get(key); assert.ok(finish, `pending response ${key}`); finish(); } };
@@ -48,7 +53,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
       const expected = `http://127.0.0.1:${server.address().port}/`;
       if (!controls.allowProtected || req.headers.referer !== expected) { res.writeHead(403); res.end('Forbidden'); }
       else { const bytes = fs.readFileSync(path.join(root, 'tests/fixtures/video/source.mp4')); res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': bytes.length }); res.end(bytes); }
-    } else if (req.url === '/source.mp4') {
+    } else if (req.url === '/source.mp4' || req.url === '/source.mp4?second') {
       const bytes = fs.readFileSync(path.join(root, 'tests/fixtures/video/source.mp4'));
       res.setHeader('Content-Type', 'video/mp4'); res.setHeader('Content-Length', bytes.length); res.end(bytes);
     } else if (req.url.startsWith('/image-')) {
@@ -102,6 +107,8 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
       return;
     }
 
+    await verifyGallery({ page, output });
+
     // Test counts, selection outside filters, and actual worker download calls.
     // Measure the synchronous selection handler in one browser task. Background
     // metadata refreshes may legitimately replace a card between protocol calls.
@@ -114,6 +121,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     await page.locator('#imageGrid .card-check').first().check();
     assert.equal(await page.locator('#selectAll').evaluate((node) => node.indeterminate), true);
     const selectedUrl = await page.evaluate(() => selectedImages()[0].url);
+    await page.locator('#pageSearchToggle').click();
     await page.locator('#searchInput').fill('no-match-at-all');
     await page.waitForFunction(() => state.filtered.length === 0);
     assert.match(await page.locator('.wb-hidden-selection').innerText(), /1/);
@@ -130,7 +138,10 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     assert.equal(await page.locator('#downloadButton').isDisabled(), true);
     await page.locator('#searchInput').fill(''); await page.waitForFunction(() => state.filtered.length === 18);
     await page.locator('#imageGrid .card-check').first().check();
-    await page.locator('.wb-download-controls select').selectOption('zip');
+    await page.locator('[aria-controls="downloadSettingsPanel"]').click();
+    await page.locator('#downloadSettingsPanel .settings-field select').first().selectOption('zip');
+    await page.keyboard.press('Escape');
+    assert.match(await page.locator('#downloadButton').innerText(), /ZIP/);
     await page.locator('#downloadButton').click();
     await page.waitForFunction(() => qaDownloadCalls.length === 2 && !state.downloadSubmitting);
     assert.equal(await page.evaluate(() => qaDownloadCalls[1].type), 'downloadZip');
@@ -140,8 +151,33 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     const thumbnail = page.locator('#imageGrid .thumbnail-wrap').first();
     await thumbnail.focus(); await page.keyboard.press('Enter');
     assert.equal(await page.locator('#previewModal').isVisible(), true);
+    await page.waitForFunction(() => els.previewImage.naturalWidth > 0);
+    await page.locator('#zoomIn').click();
+    assert.ok(await page.locator('.preview-stage').evaluate((stage) => {
+      const media = stage.querySelector('img');
+      return stage.scrollWidth > stage.clientWidth && media.getBoundingClientRect().left >= stage.getBoundingClientRect().left - 1;
+    }), 'zoomed media scrolls from its left edge');
+    await page.locator('#zoomReset').click();
+    assert.equal(await page.evaluate(() => state.previewZoom), 1);
+    await page.locator('#togglePreviewDetails').click();
+    assert.ok(await page.locator('#previewDetails').isVisible());
+    await page.locator('#togglePreviewDetails').click();
+    const previewCheck = page.locator('#previewSelect');
+    assert.equal(await previewCheck.isChecked(), true);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await previewCheck.isChecked(), false);
+    await previewCheck.check();
+    assert.equal(await page.evaluate(() => state.selected.size), 2);
+    await previewCheck.uncheck();
     await page.locator('#closePreview').focus(); await page.keyboard.press('Shift+Tab');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'previewDownload');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#imageGrid .thumbnail-wrap').nth(1).evaluate((node) => node === document.activeElement), true);
+    await thumbnail.focus(); await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => state.previewIndex), 17);
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => state.previewIndex), 0);
     await page.keyboard.press('Escape');
     assert.equal(await thumbnail.evaluate((node) => node === document.activeElement), true);
     assert.equal(await page.evaluate(() => state.selected.size), 1);
@@ -154,6 +190,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     const libraryCardUrl = await page.locator('#libraryGrid .library-card').first().getAttribute('data-resource-url');
     const libraryCard = page.locator(`#libraryGrid .library-card[data-resource-url=${JSON.stringify(libraryCardUrl)}]`);
     await libraryCard.locator('.library-card-check').check();
+    await page.locator('#librarySearchToggle').click();
     await page.locator('#librarySearch').fill('no-match-at-all');
     await page.waitForFunction(() => state.libraryResults.length === 0);
     assert.equal(await page.locator('#downloadButton').isEnabled(), true);
@@ -191,6 +228,11 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     assert.ok(await page.locator('#taskList .task-item').count() >= 2);
     await page.locator('#historyViewButton').click();
     await page.waitForSelector('.wb-history-date');
+    const recent = page.locator('#recentPreviews button').first();
+    await recent.click();
+    assert.ok(await page.locator('#previewModal').isVisible());
+    await page.keyboard.press('Escape');
+    assert.ok(await recent.evaluate((node) => node === document.activeElement));
     await page.locator('#settingsViewButton').click();
     await page.locator('#languageButton').click();
     assert.equal(await page.locator('[data-settings-card="rules"] h3').textContent(), 'Custom scan rules');
@@ -218,13 +260,18 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     assert.match(await page.locator('#downloadButton').innerText(), /1000/);
     await page.locator('#loadMoreImages').click();
     assert.equal(await page.locator('#imageGrid > article').count(), 240);
+    await page.locator('#imageGrid .thumbnail-wrap').nth(239).click();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement === els.grid.children[240]?.querySelector('.thumbnail-wrap'));
+    assert.equal(await page.locator('#imageGrid > article').count(), 360);
     await page.evaluate(() => { state.images = qaOriginalImages; state.selected.clear(); state.pageRenderLimit = 120; els.refresh.disabled = false; setLoading(false); updateScanStats(); updateScanStatus(); applyFilters(); document.querySelector('#pageView').scrollTop = 0; });
     console.log('PASS: keyboard tabs, view scroll restoration, 1000-result selection and batched rendering');
 
     // Mixed-media rendering uses the existing real MP4 fixture, without changing the scanner.
     await page.evaluate(() => {
       const first = state.images[0];
-      state.images = [...state.images, { ...first, id: 'qa-video', url: new URL('/source.mp4', first.url).href, displayUrl: '', format: 'mp4', mime: 'video/mp4', videoSniffed: true, sniffKind: 'direct', width: 320, height: 240 }];
+      state.images = [...state.images, { ...first, id: 'qa-video', name: '', alt: '动态图', url: new URL('/source.mp4', first.url).href, displayUrl: '', format: 'mp4', mime: 'video/mp4', videoSniffed: true, sniffKind: 'direct', width: 320, height: 240 }];
       applyFilters();
     });
     assert.equal(await page.locator('#imageGrid > article').count(), 19);
@@ -233,6 +280,34 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     await page.locator('#imageGrid .thumbnail-wrap').click();
     await page.waitForFunction(() => els.previewVideo.readyState >= 2 && !els.previewVideo.hidden);
     assert.equal(await page.locator('#previewVideo').isVisible(), true);
+    const zh = await page.evaluate(() => state.language === 'zh');
+    const label = zh ? '视频' : 'Video';
+    const action = zh ? '下载视频' : 'Download video';
+    assert.equal(await page.locator('#previewTitle').innerText(), label);
+    assert.equal(await page.locator('#previewAnimatedBadge').innerText(), label);
+    assert.equal(await page.locator('#previewDownload').innerText(), action);
+    assert.equal(await page.locator('#imageGrid .single-download').first().getAttribute('aria-label'), action);
+    assert.equal(await page.locator('#inspectVideoQualities').count(), 0);
+    assert.equal(await page.locator('#availableVideoQuality').isVisible(), true);
+    const mixed = await page.evaluate(() => {
+      const video = state.preview;
+      const motion = { ...video, animated: true, url: video.url + '?second' };
+      state.previewList = [video, motion, state.images[0]];
+      state.previewIndex = 0;
+      const read = () => [els.previewDownload.textContent, els.previewAnimatedBadge.hidden,
+        document.querySelector('.video-quality').hidden, els.previewVideo.hidden];
+      navigatePreview(1);
+      const animation = read();
+      navigatePreview(1);
+      const photo = read();
+      navigatePreview(1);
+      return [animation, photo, read()];
+    });
+    assert.deepEqual(mixed, [
+      [zh ? '下载动态图' : 'Download animated image', false, true, false],
+      [zh ? '下载图片' : 'Download image', true, true, true],
+      [action, false, false, false]
+    ]);
     await page.keyboard.press('Escape');
     await page.evaluate(() => { state.images = qaOriginalImages; clearAllFilters(); });
     await page.waitForFunction(() => state.filtered.length === 18);
@@ -323,6 +398,7 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
     await page.evaluate(() => { state.compactMode = true; applyAppearance(); applyBrowserTextScale(1.5); state.language = 'en'; applyLanguage(); });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.locator('#pageToolsToggle').click();
     await page.locator('[data-grid-control] select').first().selectOption('large');
     assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('gridSize')).gridSize), 'large');
     for (const theme of ['light', 'dark']) {
@@ -371,6 +447,62 @@ const { verifyCollectionWorkflows, verifyPublicSamples } = require('./browser-co
   }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 
+async function verifyGallery({ page, output }) {
+  const area = page.locator('#imageGrid');
+  const first = area.locator('.thumbnail-wrap').first();
+  const flowLayout = async () => {
+    await page.waitForFunction(() => [...els.grid.children].every((card) => card.style.getPropertyValue('--media-rows')));
+    const boxes = await area.locator('article').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    for (const [index, a] of boxes.entries()) {
+      for (const b of boxes.slice(index + 1)) {
+        assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, 'gallery cards do not overlap');
+      }
+    }
+  };
+  await flowLayout();
+  const original = await first.boundingBox();
+  assert.ok(original.width > original.height, 'landscape fixture preserves its aspect ratio');
+  assert.equal(await area.locator('.card-name').first().isVisible(), false);
+  await page.locator('#pageLayout').click();
+  const square = await first.boundingBox();
+  assert.ok(Math.abs(square.width - square.height) < 1, 'square mode');
+  await page.locator('#pageToolsToggle').click();
+  await page.locator('#pageTools [data-gallery-info]').check();
+  assert.ok(await area.locator('.card-name').first().isVisible());
+  await waitForBrowser(page, async () => {
+    const options = await chrome.storage.local.get(['galleryLayout', 'galleryInfo']);
+    return options.galleryLayout === 'square' && options.galleryInfo;
+  });
+  await page.locator('#pageTools [data-gallery-info]').uncheck();
+  await page.locator('#pageToolsToggle').click();
+  await page.locator('#pageLayout').click();
+  await page.keyboard.press('/');
+  assert.equal(await page.evaluate(() => document.activeElement === els.searchInput), true);
+  await page.locator('#pageSearchToggle').click();
+  await page.locator('#captureToggle').click();
+  assert.ok(await page.locator('#multiPagePanel').isVisible());
+  assert.ok(await page.locator('#linkImportPanel').isVisible());
+  await page.locator('#captureToggle').click();
+  const settings = page.locator('[aria-controls="downloadSettingsPanel"]');
+  await settings.click();
+  assert.ok(await page.locator('#outputSummary').isVisible());
+  await page.keyboard.press('Escape');
+  assert.ok(await settings.evaluate((node) => node === document.activeElement));
+  const filters = page.locator('#openPageFilters');
+  const top = (await first.boundingBox()).y;
+  await filters.click();
+  assert.equal((await first.boundingBox()).y, top);
+  assert.ok(await page.locator('#aspectVisualTabs').isVisible());
+  assert.equal(await page.locator('#filterPreset').isVisible(), false);
+  await page.locator('#filterPanel summary').click();
+  assert.ok(await page.locator('#filterPreset').isVisible());
+  await page.keyboard.press('Escape');
+  assert.ok(await filters.evaluate((node) => node === document.activeElement));
+  await flowLayout();
+  await page.screenshot({ path: path.join(output, 'gallery.png') });
+  console.log('PASS: masonry, square mode, metadata, saved preferences, search shortcut and expandable controls');
+}
+
 async function verifyIncrementalScan({ page, source, output }) {
   await source.bringToFront();
   await source.evaluate(() => {
@@ -396,7 +528,7 @@ async function verifyIncrementalScan({ page, source, output }) {
   assert.equal(await page.evaluate(() => state.filtered.length), 0);
   await page.locator('[data-quick="large"]').click();
   await page.evaluate(() => openPreviewFromList(state.images.find((image) => image.url.endsWith('/image-200.svg'))));
-  await page.evaluate(() => { document.querySelector('#previewDetails').closest('details').open = true; });
+  await page.locator('#togglePreviewDetails').click();
   const candidate = page.locator('#previewCandidateChoice');
   await candidate.selectOption({ index: 1 });
   await page.waitForFunction(() => els.previewImage.src === state.preview.preferredUrl);
@@ -405,10 +537,14 @@ async function verifyIncrementalScan({ page, source, output }) {
     const url = new URL('/source.mp4', state.images[0].url).href;
     openPreviewFromList({ url, format: 'mp4', sniffKind: 'direct', videoMedia: true, candidateUrls: [url, url + '?second', url + '?label=audio'] });
   });
-  assert.equal(await candidate.locator('option').count(), 2);
-  await candidate.selectOption({ index: 1 });
-  await page.waitForFunction(() => state.preview.preferredUrl.endsWith('?second') && els.previewVideo.src === state.preview.preferredUrl);
+  await page.locator('#togglePreviewDetails').click();
+  assert.equal(await candidate.isVisible(), false);
+  const qualities = page.locator('#availableVideoQuality');
+  assert.equal(await qualities.locator('option').count(), 2);
+  await qualities.selectOption({ index: 1 });
+  await page.waitForFunction(() => state.preview.preferredUrl.endsWith('?second') && els.previewVideo.currentSrc === state.preview.preferredUrl && els.previewVideo.videoWidth > 0);
   await page.keyboard.press('Escape');
+  if (!await page.locator('#editActiveSite').isVisible()) await page.locator('#captureToggle').click();
   await page.locator('#editActiveSite').click();
   await page.locator('#adapterSelector').fill('.post');
   await page.locator('#previewSite').click();

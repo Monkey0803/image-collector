@@ -64,6 +64,8 @@
   --size-icon-small: 16px;
   --size-icon-large: 20px;
   --size-textarea: 80px;
+  --size-gallery-min: 88px;
+  --gallery-opacity: 90%;
   --size-grid-small: 100px;
   --size-grid-standard: 128px;
   --size-grid-large: 216px;
@@ -117,6 +119,14 @@
   --color-toast-text: var(--white);
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%235e6b76' stroke-width='2' fill='none'/%3E%3C/svg%3E");
   /* Component tokens */
+  --color-gallery: var(--color-surface);
+  --color-glass: color-mix(in srgb, var(--color-surface) var(--gallery-opacity), transparent);
+  --color-highlight: color-mix(in srgb, var(--color-focus) 10%, var(--color-surface));
+  --glass-blur: var(--space-4);
+  --gallery-step: var(--space-micro);
+  --media-ratio: 1;
+  --media-rows: 1;
+  --gallery-min: var(--size-gallery-min);
   --page-inset: var(--space-3);
   --panel-inset: var(--space-3);
   --grid-gap: var(--space-2);
@@ -128,7 +138,7 @@
   --dialog-radius: var(--radius-dialog);
   --overlay-inset: var(--space-3);
   --footer-max: 44dvh;
-  --preview-stage-height: min(38dvh, var(--size-stage-max));
+  --preview-stage-height: min(61dvh, var(--size-preview));
   --toast-bottom: var(--space-4);
   --menu-left: var(--space-2);
   --menu-top: var(--space-2);
@@ -138,6 +148,7 @@
   color-scheme: dark;
   --color-page: var(--night-950);
   --color-surface: var(--night-800);
+  --color-gallery: var(--color-page);
   --color-subtle: var(--night-900);
   --color-text: var(--night-50);
   --color-muted: var(--night-200);

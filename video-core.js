@@ -212,7 +212,7 @@
     }
     if (variants.length) {
       variants.sort((a, b) => (b.bandwidth - a.bandwidth) || (b.height - a.height));
-      return { type: 'master', variants, best: options.maxHeight ? mediaCore.chooseVideoVariant(variants, options.maxHeight) : variants[0], segments: [], encryption: 'none', duration: 0 };
+      return { type: 'master', variants, best: mediaCore.chooseVideoVariant(variants, options.maxHeight), segments: [], encryption: 'none', duration: 0 };
     }
 
     const segments = [];

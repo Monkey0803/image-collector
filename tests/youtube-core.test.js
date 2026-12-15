@@ -67,7 +67,7 @@ test('uncached YouTube preview clears the previous decoded frame while waiting f
  let loads=0;
  const video={hidden:false,pause(){},load(){loads++},removeAttribute(){},play:async()=>{}};
  const image={hidden:false};
- const context={previewLoadToken:0,previewCandidates:()=>[],isAnimatedVideoRecord:()=>true,releasePreviewObjectUrl(){},
+ const context={previewLoadToken:0,MediaCore:require("../media-core.js"),stopStreamPreview(){},previewCandidates:()=>[],isAnimatedVideoRecord:()=>true,releasePreviewObjectUrl(){},
    els:{previewImage:image,previewVideo:video,previewError:{},previewErrorDetail:{},previewErrorText:{},retryPreview:{},openPreviewPage:{}},
    loadPreviewFromCache:async()=>false,requestImageCache:()=>new Promise(()=>{}),t:key=>key,setTimeout,clearTimeout};
  vm.createContext(context);

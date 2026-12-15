@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Image Collector · Gallery</title>
+  <link rel="stylesheet" href="../../ui-tokens.css" />
+  <link rel="stylesheet" href="gallery.css" />
+  <body>
+    <aside id="demo"></aside>
+    <main>
+      <header>
+        <div id="identity" class="row"></div>
+        <nav></nav>
+      </header>
+      <div id="scroll">
+        <div id="tools"></div>
+        <div id="grid"></div>
+        <div id="list"></div>
+      </div>
+      <footer></footer>
+      <dialog id="sheet" aria-labelledby="heading"></dialog>
+      <dialog id="preview" aria-labelledby="caption"></dialog>
+      <div id="notice" role="status" hidden></div>
+    </main>
+    <script src="../../download-lifecycle.js"></script>
+    <script src="../../workbench-core.js"></script>
+    <script src="../../workbench.js"></script>
+    <script src="photos.js"></script>
+    <script src="gallery.js"></script>
+  </body>
+</html>

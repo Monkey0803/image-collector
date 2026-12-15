@@ -456,7 +456,7 @@ test('a refused HEAD falls back to a ranged GET', () => {
 
 test('a hanging server is not retried with a second request', () => {
   // 3.6.0: HEAD 403 used to leave the image with no size even though GET worked.
-  assert.match(worker, /async function probeImageMetadata\(url, deadline\)/);
+  assert.match(worker, /async function probeImageMetadata\(url, deadline, job\)/);
   assert.match(worker, /headers: \{ Range: 'bytes=0-0' \}/);
   assert.match(worker, /contentRange\.match\(\/\\\/\(\\d\+\)/);
   // the body must be dropped so a Range-ignoring server cannot stream the whole image
@@ -604,13 +604,13 @@ test('animated images (Live Photo / short video) are scanned and downloaded as m
   const MIME_EXTENSIONS = { 'video/quicktime': '.mov', 'video/mp4': '.mp4', 'video/webm': '.webm' };
   assert.equal(MIME_EXTENSIONS['video/quicktime'], '.mov');
 
-  // A dedicated "Animated" format tab/classification routes GIF and video to it.
-  assert.match(html, /data-format="animated"/);
-  assert.match(popup, /\['gif', 'mp4', 'm4v', 'mov', 'webm', 'ogv'\]\.includes\(format\)\) return 'animated'/);
-  assert.match(popup, /SMART_FORMATS = \['jpeg', 'png', 'webp', 'avif', 'animated', 'other'\]/);
-  assert.match(popup, /animated: t\('animated'\)/);
-  // Both the tab label and the library dropdown localize the new option.
-  assert.match(popup, /'AVIF', t\('animated'\), t\('libraryFormatOther'\)/);
+  const media = require('../media-core.js');
+  assert.equal(media.formatCategory({ url: relay }), 'animated');
+  assert.equal(media.formatCategory({ format: 'mov' }), 'video');
+  for (const kind of ['video', 'animated']) {
+    assert.ok(html.includes('data-format="' + kind + '"'));
+    assert.ok(html.match(/id="libraryFormat".*?<\/select>/)[0].includes('value="' + kind + '"'));
+  }
 });
 
 test('animated images play in the preview via a dedicated <video> element', () => {
@@ -632,15 +632,15 @@ test('animated images play in the preview via a dedicated <video> element', () =
   assert.match(popup, /void media\.play\(\)\.catch\(\(\) => \{\}\)/);
   // Preview state (title/badge/zoom/close/error/cache) switches with the media type.
   assert.match(popup, /const isVideo = isAnimatedVideoRecord\(image\);[\s\S]*els\.previewVideo\.hidden = !isVideo/);
-  assert.match(popup, /els\.previewAnimatedBadge\.textContent = t\('animated'\)/);
-  assert.match(popup, /const media = previewMedia\(state\.preview\);\n  media\.style\.transform/);
+  assert.match(popup, /els\.previewAnimatedBadge\.textContent = mediaText\(image, 'type'\)/);
+  assert.match(popup, /const media = previewMedia\(state\.preview\);[\s\S]*media\.style\.width = width \* scale[\s\S]*media\.style\.height = height \* scale/);
   assert.match(popup, /function showPreviewError[\s\S]*els\.previewVideo\.hidden = true/);
   assert.match(popup, /function closePreview[\s\S]*els\.previewVideo\.pause\(\)/);
-  assert.match(popup, /const media = previewMedia\(image\);\n    media\.src = state\.previewObjectUrl/);
+  assert.match(popup, /const media = previewMedia\(image\);[\s\S]*?media\.src = state\.previewObjectUrl/);
   // Animated thumbnails carry a play badge and both card builders mark them.
   assert.match(popup, /function markAnimatedThumbnail\(wrap, image\)/);
   assert.equal((popup.match(/markAnimatedThumbnail\(wrap, (image|record)\)/g) || []).length >= 2, true);
-  assert.match(read('popup-workbench.js'), /wrap\.dataset\.animated === 'true'/);
+  assert.match(read('popup-workbench.js'), /wrap\.dataset\.mediaKind === 'video'/);
   assert.match(css, /\.animated-marker/);
   assert.match(css, /\[hidden\] \{ display: none !important; \}/);
 });
@@ -729,7 +729,7 @@ test('workbench layout shares responsive grids and keeps navigation discoverable
   assert.match(tokens, /--grid-min: calc\(var\(--size-grid-standard\) \* var\(--browser-text-scale\)\)/);
   assert.match(css, /grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, var\(--grid-min\)\), 1fr\)\)/);
   assert.match(css, /\.view-tab \.view-tab-text \{ display: inline; white-space: normal;/);
-  assert.match(css, /\.results-heading::before \{[^}]*order: 5/s);
+  assert.match(css, /grid-row-end: span var\(--media-rows\)/);
   assert.match(popup, /function setScanStatusText/);
   assert.match(popup, /els\.scanStatus\.dataset\.scanState = scanState/);
   const presentation = read('popup-workbench.js');
@@ -779,7 +779,7 @@ test('preview dialog keeps metadata scrollable and action buttons reachable', ()
   for (const id of ['previewCopyCandidates', 'previewOpenSource', 'previewDownload', 'previewEditTags', 'previewCollectionSelect']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(css, /\.preview-dialog, \.batch-action-dialog \{[^}]*max-height: calc\(100dvh - var\(--space-6\)\)/);
+  assert.match(css, /\.preview-dialog, \.gallery-dialog, \.batch-action-dialog \{[^}]*max-height: calc\(100dvh - var\(--space-6\)\)/);
   assert.match(css, /\.preview-body, \.batch-action-body \{[^}]*min-height: 0; overflow-y: auto;/);
   assert.match(css, /\.preview-footer \{[^}]*flex: 0 0 auto;/);
   assert.match(css, /\.preview-details \{[^}]*padding: var\(--space-3\) var\(--space-4\)/);

@@ -52,6 +52,25 @@ async function verifyUIContract({ page, source, output }) {
       measurements.stressLayouts++;
     }
   }
+  for (const width of [320, 600]) for (const scale of [1, 2]) {
+    await page.setViewportSize({ width, height: 480 });
+    await page.evaluate((scale) => { switchView('page'); applyBrowserTextScale(scale); }, scale);
+    for (const selector of ['#openPageFilters', '[aria-controls="downloadSettingsPanel"]']) {
+      const trigger = page.locator(selector);
+      await trigger.click();
+      const panel = page.locator('.gallery-section:visible');
+      await panel.locator('summary').first().click();
+      const bounds = await page.locator('#galleryBody').evaluate((body) => {
+        const dialog = body.parentElement.getBoundingClientRect();
+        return { overflow: body.scrollWidth - body.clientWidth, top: dialog.top, bottom: dialog.bottom };
+      });
+      assert.ok(bounds.overflow <= 1 && bounds.top >= 11 && bounds.bottom <= 469,
+        `gallery sheet ${selector} ${width} / ${scale} ${JSON.stringify(bounds)}`);
+      assert.ok(await page.locator('#pageView').evaluate((node) => node.inert));
+      await page.keyboard.press('Escape');
+      assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+    }
+  }
   await page.evaluate(() => { state.themeMode = 'auto'; });
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });

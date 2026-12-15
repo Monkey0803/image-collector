@@ -164,7 +164,14 @@ async function verifyInteractionRecovery({ page, output }) {
   await rule('a', 'toggle').focus(); await page.keyboard.press('Enter');
   await page.waitForFunction(() => !state.smartCollections[0].enabled);
   assert.equal(await rule('a', 'toggle').evaluate((node) => document.activeElement === node), true);
-  await page.evaluate(() => { chrome.storage.local.set = async () => { throw new Error('injected smart rule delete failure'); }; });
+  await page.evaluate(() => {
+    chrome.storage.local.set = async (values) => {
+      if (values.smartCollections?.length === 1 && values.smartCollections[0].id === 'interaction-rule-b') {
+        throw new Error('injected smart rule delete failure');
+      }
+      return interactionStorageSet(values);
+    };
+  });
   await rule('a', 'delete').click(); await page.locator('#batchActionConfirm').click();
   await page.locator('#batchActionError:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => state.smartCollections.length), 2);

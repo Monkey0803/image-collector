@@ -52,7 +52,7 @@ test('stream downloader assembles segments and refuses DRM', () => {
   assert.match(sniffer, /decryptAes128/);
   assert.match(sniffer, /map\?\.uri/);
   assert.match(sniffer, /MAX_STREAM_BYTES/);
-  assert.match(sniffer, /chrome\.downloads\.download/);
+  assert.match(sniffer, /await submitNamedDownload\(/);
 });
 
 test('L1 DOM scan still collects in-page video sources', () => {
