@@ -95,22 +95,22 @@ const WORKER_TRANSLATIONS = {
     scan: '扫描当前页面', downloadImage: '下载当前图片', favoriteImage: '收藏当前图片',
     saveToCollection: '保存到指定集合',
     queued: '等待下载队列', queueAhead: '已加入下载队列，前方 {count} 个任务', queueStarting: '正在启动下载任务',
-    prepareDownload: '准备提交下载任务', cancelTask: '下载任务已取消', submitting: '正在提交 {current}/{total}：{name}', processed: '已处理 {count}/{total} 张图片', submitted: '下载任务已提交，成功 {count} 张', noStart: '没有图片能够开始下载',
+    prepareDownload: '准备提交下载任务', cancelTask: '下载任务已取消', submitting: '正在提交 {current}/{total}：{name}', processed: '已处理 {count}/{total} 项', submitted: '成功下载 {count} 项', noStart: '下载失败，请查看失败详情', videoReceiving: '已接收视频 {size}',
     prepareRead: '准备读取图片', reading: '正在读取 {current}/{total}：{name}', readCount: '已读取 {count}/{total} 张图片', noZipImages: '没有可加入 ZIP 的图片', cannotRead: '图片无法读取，可能受跨域或防盗链限制', zipLimit: 'ZIP 已达到图片数量或总大小上限', zipTimeout: 'ZIP 读取时间已达到上限', compressing: '正在压缩 {count} 张图片', zipSubmitted: 'ZIP 已提交下载，共 {count} 张图片', zipFailed: 'ZIP 下载失败',
     browserDownloading: '浏览器正在保存文件', taskComplete: '任务完成', taskFailed: '下载任务失败', paused: '任务已暂停，当前项目完成后等待继续', resumed: '任务继续执行',
     downloadFailed: '下载失败', readFailed: '读取失败', queueFailed: '下载任务失败',
-    loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '图片请求超时，可能是网络较慢或服务器未响应',
+    loginRequired: '需要登录后才能访问', forbidden: '服务器拒绝访问，可能存在防盗链', notFound: '图片不存在或链接已失效', tooMany: '请求过于频繁，请稍后重试', serverError: '图片服务器暂时不可用', networkError: '网络请求失败或被跨域策略阻止', requestTimeout: '请求超时，请检查网络连接后重试',
     downloadVideo: '下载当前视频', videoPreparing: '正在解析视频流', videoNoVariant: '视频清单中没有可用清晰度', videoNoSegments: '视频流中没有可下载的分片', videoUnsupported: '不支持的视频流格式', videoDrmUnsupported: '该视频受 DRM 保护，无法下载为普通文件', videoBadKey: '视频解密密钥无效', videoSegment: '正在下载分片 {current}/{total}', videoSegmentFailed: '分片下载失败', videoSegmentsFailed: '视频分片下载失败，未生成不完整文件', videoSubmitted: '视频已开始下载', videoSniffStarted: '视频嗅探已开启', videoSniffStopped: '视频嗅探已关闭', videoLiveUnsupported: '暂不支持保存未结束的直播视频', videoChangedInit: '视频初始化信息发生变化，暂不支持合并', videoSeparateTracksUnsupported: '独立音视频轨合并仅支持 fMP4 格式', videoTrackOnly: '这条旧记录仅包含独立音轨或视频轨，请重新扫描来源页面以获取完整视频', videoInvalidStream: '视频数据不完整或格式异常，未生成文件', videoStreamLimit: '视频超过大小或分片数量限制', videoRangeUnsupported: '服务器未正确返回所需视频分片范围'
   },
   en: {
     scan: 'Scan current page', downloadImage: 'Download this image', favoriteImage: 'Favorite this image',
     saveToCollection: 'Save to collection',
     queued: 'Download queue', queueAhead: 'Added to queue; {count} task(s) ahead', queueStarting: 'Starting download task',
-    prepareDownload: 'Preparing download tasks', cancelTask: 'Download task cancelled', submitting: 'Submitting {current}/{total}: {name}', processed: 'Processed {count}/{total} image(s)', submitted: 'Download tasks submitted; {count} succeeded', noStart: 'No image could be started',
+    prepareDownload: 'Preparing download tasks', cancelTask: 'Download task cancelled', submitting: 'Submitting {current}/{total}: {name}', processed: 'Processed {count}/{total} items', submitted: 'Download tasks submitted; {count} succeeded', noStart: 'Download failed. See failure details.', videoReceiving: 'Video received: {size}',
     prepareRead: 'Preparing to read images', reading: 'Reading {current}/{total}: {name}', readCount: 'Read {count}/{total} image(s)', noZipImages: 'No images could be added to the ZIP', cannotRead: 'Images could not be read; cross-origin or hotlink protection may be blocking access', zipLimit: 'The ZIP reached its image-count or total-size limit', zipTimeout: 'ZIP reading reached its time limit', compressing: 'Compressing {count} image(s)', zipSubmitted: 'ZIP download submitted with {count} image(s)', zipFailed: 'ZIP download failed',
     browserDownloading: 'Browser is saving files', taskComplete: 'Task complete', taskFailed: 'Download task failed', paused: 'Task paused; it will continue after the current item', resumed: 'Task resumed',
     downloadFailed: 'Download failed', readFailed: 'Read failed', queueFailed: 'Download task failed',
-    loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'The image request timed out; the network may be slow or the server may not respond',
+    loginRequired: 'Sign-in is required to access this image', forbidden: 'The server rejected the request; hotlink protection may be enabled', notFound: 'The image does not exist or the link has expired', tooMany: 'Too many requests; try again later', serverError: 'The image server is temporarily unavailable', networkError: 'The network request failed or was blocked by cross-origin policy', requestTimeout: 'Request timed out. Check your connection and retry.',
     downloadVideo: 'Download this video', videoPreparing: 'Parsing video stream', videoNoVariant: 'No quality variant in the video manifest', videoNoSegments: 'No downloadable segments in the stream', videoUnsupported: 'Unsupported video stream format', videoDrmUnsupported: 'This video is DRM-protected and cannot be saved as a plain file', videoBadKey: 'Invalid video decryption key', videoSegment: 'Downloading segment {current}/{total}', videoSegmentFailed: 'Segment download failed', videoSegmentsFailed: 'A segment failed; no incomplete video was saved', videoSubmitted: 'Video download started', videoSniffStarted: 'Video sniffing enabled', videoSniffStopped: 'Video sniffing disabled', videoLiveUnsupported: 'Live or unfinished streams cannot be saved as complete videos', videoChangedInit: 'Changing initialization segments are not supported', videoSeparateTracksUnsupported: 'Separate audio/video tracks require fMP4', videoTrackOnly: 'This old record contains only a separate audio or video track. Rescan its source page for a complete video', videoInvalidStream: 'Invalid or incomplete media; no file was saved', videoStreamLimit: 'Video exceeds size or segment count limits', videoRangeUnsupported: 'Server did not return the requested video byte range'
   }
 };
@@ -827,6 +827,22 @@ async function readImageWithFallback(image, job, maxBytes = Infinity, timeoutMs 
   catch (error) { if (job.cancelled || error.name === 'AbortError') throw error; const cached = await cachedMedia(); if (cached) return cached; throw error; }
 }
 
+// Large media can take minutes to transfer. Keep the request deadline for
+// connection stalls, then renew it only when the reader receives real bytes.
+function startReadTimeout(controller, timeoutMs) {
+  let timer;
+  let expired = false;
+  function renew() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      expired = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+  renew();
+  return { renew, expired: () => expired, stop: () => clearTimeout(timer) };
+}
+
 async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs = IMAGE_REQUEST_TIMEOUT_MS) {
   const requestedHeight = Number(image.requestedVideoHeight) || 0;
   const limit = requestedHeight || job.outputOptions?.videoMaxHeight || 0;
@@ -873,11 +889,7 @@ async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs =
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
       const controller = new AbortController();
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeoutMs);
+      const deadline = startReadTimeout(controller, timeoutMs);
       job.controllers.add(controller);
       try {
         if (MediaCore.isAudioTrackUrl(url) || MediaCore.isSeparateMetaTrackUrl(url)) throw Object.assign(new Error('Separate media track; rescan source for complete video'), { code: 'stream-track-only' });
@@ -895,7 +907,13 @@ async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs =
         if (contentType && !isMediaType) throw new Error(`Unexpected content type: ${contentType}`);
         const contentLength = Number(response.headers.get('content-length'));
         if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new Error('Image exceeds ZIP size limit');
-        const data = await readResponseBytes(response, maxBytes);
+        const video = contentType.startsWith('video/') || MediaCore.isVideoRecord(image);
+        const expected = response.headers.get('content-encoding') ? 0 : contentLength;
+        const data = await readResponseBytes(response, maxBytes, video ? received => {
+          deadline.renew();
+          job.onVideoBytes?.(received, expected);
+        } : null);
+        if (video && expected > 0 && data.length !== expected) throw new Error('Incomplete media response');
         const effectiveMime = mediaResponseMime(image, url, contentType);
         if (/^video\/(?:mp4|quicktime)$/.test(effectiveMime || '')) {
           Mp4Mux.assertCompleteFile(data);
@@ -906,15 +924,15 @@ async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs =
         return { url, contentType, data, ...(image.youtubeId ? { width: image.width, height: image.height } : {}) };
       } catch (error) {
         if (/exceeds ZIP size limit/i.test(String(error?.message || error))) controller.abort();
-        if (timedOut) {
-          const timeoutError = new Error('Image request timed out');
+        if (deadline.expired() && !job.cancelled) {
+          const timeoutError = new Error('Media request timed out');
           timeoutError.name = 'TimeoutError';
           lastError = timeoutError;
         } else {
           lastError = error;
         }
       } finally {
-        clearTimeout(timeoutId);
+        deadline.stop();
         job.controllers.delete(controller);
       }
       if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 250));
@@ -923,8 +941,8 @@ async function readImageFromNetwork(image, job, maxBytes = Infinity, timeoutMs =
   throw lastError || new Error('No image URL available');
 }
 
-async function readResponseBytes(response, maxBytes = Infinity) {
-  if (!Number.isFinite(maxBytes) || maxBytes < 0 || !response.body?.getReader) {
+async function readResponseBytes(response, maxBytes = Infinity, onBytes = null) {
+  if ((!onBytes && !Number.isFinite(maxBytes)) || maxBytes < 0 || !response.body?.getReader) {
     const data = new Uint8Array(await response.arrayBuffer());
     if (Number.isFinite(maxBytes) && data.byteLength > maxBytes) throw new Error('Image exceeds ZIP size limit');
     return data;
@@ -941,7 +959,10 @@ async function readResponseBytes(response, maxBytes = Infinity) {
         await reader.cancel().catch(() => {});
         throw new Error('Image exceeds ZIP size limit');
       }
-      if (value?.byteLength) chunks.push(value);
+      if (value?.byteLength) {
+        chunks.push(value);
+        onBytes?.(total);
+      }
     }
   } finally {
     reader.releaseLock();
@@ -1090,6 +1111,18 @@ async function downloadImages(images, saveAs, jobId, settings = {}) {
       phase: 'downloading', completed: index, total, failed: failed.length, percent: progressPercent(index, total),
       detail: workerText(language, 'submitting', { current: index + 1, total, name: normalizeName(image, '', settings) })
     });
+    let lastStep = -1;
+    job.onVideoBytes = (received, expected) => {
+      if (job.cancelled || job.paused) return;
+      const fraction = expected > 0 ? Math.min(received / expected, 1) : 0;
+      const step = Math.floor(expected > 0 ? fraction * 100 : received / (1024 * 1024));
+      if (step === lastStep) return;
+      lastStep = step;
+      const size = bytes => (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+      sendProgress(jobId, { phase: 'downloading', completed: index, total, failed: failed.length,
+        percent: Math.min(99, Math.floor((index + fraction) * 100 / total)),
+        detail: workerText(language, 'videoReceiving', { size: expected > 0 ? size(received) + ' / ' + size(expected) : size(received) }) });
+    };
     try {
       const { downloadId, expectedBytes } = await downloadFileWithFallback(image, saveAs, settings, job);
       job.downloadIds.add(downloadId);
@@ -1104,6 +1137,8 @@ async function downloadImages(images, saveAs, jobId, settings = {}) {
     } catch (error) {
       if (job.cancelled) return finishDownloadJob(jobId, { ok: started > 0, started, failed, completedUrls, cancelled: true, error: workerText(language, 'cancelTask') }, total, failed.length, language);
       failed.push({ url: image.url, candidateUrls: imageCandidates(image), error: readableError(error, workerText(language, 'downloadFailed'), language), code: failureCode(error), stage: 'download' });
+    } finally {
+      delete job.onVideoBytes;
     }
     const completed = started + failed.length;
     sendProgress(jobId, {

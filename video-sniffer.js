@@ -213,7 +213,7 @@ async function requestMedia(url, pageUrl, job, maxBytes, range, text = false, ti
   if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
   const controller = new AbortController();
   job.controllers.add(controller);
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const deadline = startReadTimeout(controller, timeoutMs);
   try {
     const headers = range ? { Range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {};
     const response = await fetch(url, { credentials: 'omit', redirect: 'follow', signal: controller.signal, headers });
@@ -226,13 +226,16 @@ async function requestMedia(url, pageUrl, job, maxBytes, range, text = false, ti
     if (!text && /^(?:text\/|application\/(?:json|xml))/i.test(mime)) throw new Error(`Unexpected content type: ${mime}`);
     const declared = Number(response.headers.get('content-length')) || 0;
     if (declared > maxBytes) throw new Error('Stream exceeds size limit');
-    const bytes = await readResponseBytes(response, maxBytes);
+    const bytes = await readResponseBytes(response, maxBytes, text ? null : deadline.renew);
     if (!text && (!bytes.length || (declared && !response.headers.get('content-encoding') && bytes.length !== declared))) throw new Error('Incomplete media response');
     if (range && bytes.length !== range.length) throw new Error('Truncated byte range');
     if (job.cancelled) throw new DOMException('Cancelled', 'AbortError');
     return text ? { text: new TextDecoder().decode(bytes), url: response.url || url } : bytes;
+  } catch (error) {
+    if (deadline.expired() && !job.cancelled) throw new DOMException('Media request timed out', 'TimeoutError');
+    throw error;
   } finally {
-    clearTimeout(timer);
+    deadline.stop();
     job.controllers.delete(controller);
   }
 }

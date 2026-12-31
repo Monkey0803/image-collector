@@ -2994,7 +2994,8 @@ function renderTasks() {
     header.append(WorkbenchUI.icon(record.kind === 'zip' ? 'tasks' : 'page'), title, status);
     const progress = document.createElement('div'); progress.className = 'task-progress-track';
     const bar = document.createElement('span'); bar.style.width = `${Math.max(0, Math.min(100, record.percent || 0))}%`; progress.append(bar);
-    const detail = document.createElement('div'); detail.className = 'task-detail'; detail.textContent = record.detail || `${record.count || 0} ${t('items')}`;
+    const detail = document.createElement('div'); detail.className = 'task-detail'; detail.textContent = record.status === 'failed' && record.errorCode === 'timeout'
+      ? t('requestTimeout') : record.detail || `${record.count || 0} ${t('items')}`;
     const footer = document.createElement('div'); footer.className = 'task-item-footer';
     const failedItems = failedItemsFor(record);
     let failureDetails = null;
@@ -5696,7 +5697,7 @@ Object.assign(TRANSLATIONS.zh, {
   scanStats: '发现 {discovered} · 跳过 {skipped} · 已探测 {dimensions} · 复用 {reused} · 失败 {failed}{skippedMetadata}{truncated}{partial}',
   scanMetadataTruncated: ' · {count} 张未探测',
   scanPartial: '部分完成',
-  requestTimeout: '请求超时，可能是网络较慢或图片服务器未响应',
+  requestTimeout: '请求超时，请检查网络连接后重试',
   serviceWorkerRestarted: '后台任务因扩展服务重启而中断，请重试失败项',
   progressMetrics: '{completed}/{total} · {speed} 项/秒 · 剩余 {eta}',
   prepareWithEstimate: '{action} · {count} 张 · 已知大小 {size} · 未知 {unknown} 张',
@@ -5708,7 +5709,7 @@ Object.assign(TRANSLATIONS.en, {
   scanStats: 'Found {discovered} · skipped {skipped} · dimensions {dimensions} · reused {reused} · failed {failed}{skippedMetadata}{truncated}{partial}',
   scanMetadataTruncated: ' · {count} not inspected',
   scanPartial: 'partial',
-  requestTimeout: 'Request timed out; the network may be slow or the image server may not respond',
+  requestTimeout: 'Request timed out. Check your connection and retry.',
   serviceWorkerRestarted: 'The background task was interrupted because the extension worker restarted; retry failed items',
   progressMetrics: '{completed}/{total} · {speed} items/s · {eta} remaining',
   prepareWithEstimate: '{action} · {count} image(s) · known size {size} · unknown {unknown}',

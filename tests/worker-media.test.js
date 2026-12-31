@@ -147,3 +147,56 @@ test('shared reader rejects separate tracks and MP4 fragments before file or ZIP
   bytes=Buffer.from([26,69,223,163]);
   assert.equal((await context.read({url:'https://cdn.example/a.webm',format:'webm'},job)).data.length,4);
 });
+
+function slowVideo(delays) {
+  const { mediaWorker } = require('./helpers/media-worker');
+  const bytes = fs.readFileSync(path.join(__dirname, 'fixtures/video/source.mp4'));
+  const timers = new Map();
+  let now = 0;
+  const worker = mediaWorker({ fetch: async (_url, { signal }) => {
+    let index = 0;
+    const step = Math.ceil(bytes.length / delays.length);
+    return {
+      ok: true, headers: new Headers({ 'Content-Length': String(bytes.length), 'Content-Type': 'video/mp4' }),
+      body: { getReader: () => ({
+        releaseLock() {},
+        async read() {
+          if (index === delays.length) return { done: true };
+          now += delays[index];
+          for (const [fn, due] of timers) if (due <= now) { timers.delete(fn); fn(); }
+          signal.throwIfAborted();
+          const start = step * index++;
+          return { done: false, value: bytes.subarray(start, start + step) };
+        }
+      }) }
+    };
+  } });
+  worker.context.setTimeout = (fn, delay) => {
+    if (delay === 250) { fn(); return; }
+    timers.set(fn, now + delay);
+    return fn;
+  };
+  worker.context.clearTimeout = fn => timers.delete(fn);
+  const run = () => worker.run({ url: 'https://video.twimg.com/amplify_video/123/vid/avc1/160x90/sample.mp4', videoMedia: true });
+  return { worker, run, bytes, timers };
+}
+
+test('video transfers lasting more than a minute complete while bytes continue arriving', async () => {
+  const { worker, run, bytes, timers } = slowVideo([40000, 40000, 40000]);
+  const result = await run();
+  assert.equal(result.ok, true);
+  assert.equal(worker.downloads.length, 1);
+  assert.deepEqual(worker.downloads[0].bytes, bytes);
+  assert.ok(worker.progress.some(event => event.percent === 33 && /MB/.test(event.detail)));
+  assert.equal(timers.size, 0);
+});
+
+test('a stalled video still times out and never saves a partial file', async () => {
+  const { worker, run, timers } = slowVideo([10000, 61000]);
+  const result = await run();
+  assert.equal(result.ok, false);
+  assert.equal(result.failed[0].code, 'timeout');
+  assert.doesNotMatch(result.error + result.failed[0].error, /image|图片/i);
+  assert.equal(worker.downloads.length, 0);
+  assert.equal(timers.size, 0);
+});
